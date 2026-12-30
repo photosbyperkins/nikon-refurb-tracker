@@ -188,6 +188,8 @@ def test_audible_debounce_and_batch_dispatch(tmp_path: Path, monkeypatch) -> Non
         desktop_calls.append((title, message, play_sound))
 
     monkeypatch.setattr(dispatcher, "_send_desktop_sync", fake_desktop_sync)
+    # Whether or not the computer that runs the tests can show popups.
+    monkeypatch.setattr("nikon_tracker.notifier._can_show_popups", lambda: True)
 
     batch = [
         AlertEvent(

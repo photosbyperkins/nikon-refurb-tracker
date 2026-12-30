@@ -73,6 +73,8 @@ async def test_e2e_multi_poll_lifecycle_and_sse(tmp_path: Path, monkeypatch: pyt
         return True
 
     monkeypatch.setattr(dispatcher, "_send_desktop", fake_send_desktop)
+    # Whether or not the computer that runs the tests can show popups.
+    monkeypatch.setattr("nikon_tracker.notifier._can_show_popups", lambda: True)
 
     scheduler = TrackerScheduler(db=db, scraper=scraper, dispatcher=dispatcher)
     queue = scheduler.subscribe_sse()
