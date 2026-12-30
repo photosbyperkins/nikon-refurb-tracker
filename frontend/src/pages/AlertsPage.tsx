@@ -10,7 +10,7 @@ import { channelName } from "../lib/channels";
 import { formatDateTime, formatMoney, formatPercent } from "../lib/format";
 import { useToasts } from "../state/toasts";
 import { useTracker } from "../state/tracker";
-import { Table } from "../components/Table";
+import { ActionsColumn, Cell, Column, Row, Table } from "../components/Table";
 
 const REASONS: Record<AlertEvent["event_type"], string> = {
   SUB_50_MSRP: "Hot deal",
@@ -84,66 +84,64 @@ export function AlertsPage() {
             They show up here when a deal meets your threshold or a watchlist rule.
           </EmptyState>
         ) : (
-          <Table fits="medium">
-            <thead>
-              <tr>
-                <th scope="col">Item</th>
-                <th scope="col">Reason</th>
-                <th scope="col">Price then</th>
-                <th scope="col">Sent to</th>
-                <th scope="col">When</th>
-                <th scope="col">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {alerts.map((alert) => (
-                <tr key={alert.id ?? alert.triggered_at + alert.sku}>
-                  <td>
-                    <ProductCell name={alert.name} href={alert.product_url} sku={alert.sku}>
-                      <p className="faint small">{alert.message}</p>
-                    </ProductCell>
-                  </td>
-                  <td data-label="Reason">
-                    <Tag tone={alert.event_type === "SUB_50_MSRP" ? "brand" : "neutral"}>
-                      {REASONS[alert.event_type]}
-                    </Tag>
-                  </td>
-                  <td data-label="Price then" className="figures">
-                    <strong className="price">{formatMoney(alert.effective_price_dollars)}</strong>
-                    {alert.msrp_dollars !== null && (
-                      <p className="faint small">
-                        {formatPercent(alert.discount_pct_vs_msrp)} off{" "}
-                        {formatMoney(alert.msrp_dollars)}
-                      </p>
-                    )}
-                  </td>
-                  <td data-label="Sent to">
-                    {alert.channels_sent.length > 0 ? (
-                      alert.channels_sent.map(channelName).join(", ")
-                    ) : (
-                      <span className="faint">Only this list</span>
-                    )}
-                  </td>
-                  <td data-label="When" className="figures">
-                    {formatDateTime(alert.triggered_at)}
-                  </td>
-                  <td className="row-actions">
-                    <LinkButton
-                      compact
-                      href={alert.product_url}
-                      target="_blank"
-                      rel="noopener"
-                      aria-label={`View ${alert.name}`}
-                    >
-                      View
-                      <Icon name="open" size={14} />
-                    </LinkButton>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
+          <Table
+            fits="medium"
+            head={
+              <>
+                <Column>Item</Column>
+                <Column>Reason</Column>
+                <Column>Price then</Column>
+                <Column>Sent to</Column>
+                <Column>When</Column>
+                <ActionsColumn />
+              </>
+            }
+          >
+            {alerts.map((alert) => (
+              <Row key={alert.id ?? alert.triggered_at + alert.sku}>
+                <Cell>
+                  <ProductCell name={alert.name} href={alert.product_url} sku={alert.sku}>
+                    <p className="faint small">{alert.message}</p>
+                  </ProductCell>
+                </Cell>
+                <Cell label="Reason">
+                  <Tag tone={alert.event_type === "SUB_50_MSRP" ? "brand" : "neutral"}>
+                    {REASONS[alert.event_type]}
+                  </Tag>
+                </Cell>
+                <Cell label="Price then" className="figures">
+                  <strong className="price">{formatMoney(alert.effective_price_dollars)}</strong>
+                  {alert.msrp_dollars !== null && (
+                    <p className="faint small">
+                      {formatPercent(alert.discount_pct_vs_msrp)} off{" "}
+                      {formatMoney(alert.msrp_dollars)}
+                    </p>
+                  )}
+                </Cell>
+                <Cell label="Sent to">
+                  {alert.channels_sent.length > 0 ? (
+                    alert.channels_sent.map(channelName).join(", ")
+                  ) : (
+                    <span className="faint">Only this list</span>
+                  )}
+                </Cell>
+                <Cell label="When" className="figures">
+                  {formatDateTime(alert.triggered_at)}
+                </Cell>
+                <Cell className="row-actions">
+                  <LinkButton
+                    compact
+                    href={alert.product_url}
+                    target="_blank"
+                    rel="noopener"
+                    aria-label={`View ${alert.name}`}
+                  >
+                    View
+                    <Icon name="open" size={14} />
+                  </LinkButton>
+                </Cell>
+              </Row>
+            ))}
           </Table>
         )}
       </section>

@@ -21,7 +21,7 @@ import { describeRules } from "../lib/watchlist";
 import { useSearchShortcut } from "../state/hooks";
 import { useToasts } from "../state/toasts";
 import { useTracker } from "../state/tracker";
-import { Table } from "../components/Table";
+import { ActionsColumn, Cell, Column, Row, Table } from "../components/Table";
 
 export function WatchlistPage() {
   const { watchlist, unwatch, refreshWatchlist } = useTracker();
@@ -77,30 +77,28 @@ export function WatchlistPage() {
             Pick something from the catalog below, or paste a Nikon page address.
           </EmptyState>
         ) : (
-          <Table fits="medium">
-            <thead>
-              <tr>
-                <th scope="col">Item</th>
-                <th scope="col">Stock</th>
-                <th scope="col">Refurb price</th>
-                <th scope="col">Price new</th>
-                <th scope="col">Alerts</th>
-                <th scope="col">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {watchlist.items.map((item) => (
-                <WatchRow
-                  key={item.sku}
-                  item={item}
-                  onEdit={() => setDialog(item)}
-                  onHistory={() => setHistorySku(item.sku)}
-                  onRemove={() => remove(item)}
-                />
-              ))}
-            </tbody>
+          <Table
+            fits="medium"
+            head={
+              <>
+                <Column>Item</Column>
+                <Column>Stock</Column>
+                <Column>Refurb price</Column>
+                <Column>Price new</Column>
+                <Column>Alerts</Column>
+                <ActionsColumn />
+              </>
+            }
+          >
+            {watchlist.items.map((item) => (
+              <WatchRow
+                key={item.sku}
+                item={item}
+                onEdit={() => setDialog(item)}
+                onHistory={() => setHistorySku(item.sku)}
+                onRemove={() => remove(item)}
+              />
+            ))}
           </Table>
         )}
       </section>
@@ -138,38 +136,38 @@ function WatchRow({
   const live = item.live_variant;
   const stock = live && describeStock(live.is_on_stock, live.available_quantity);
   return (
-    <tr>
-      <td>
+    <Row>
+      <Cell>
         <ProductCell
           name={item.label}
           href={live?.product_url || productUrl(item.slug, item.product_key)}
           sku={item.sku}
         />
-      </td>
-      <td data-label="Stock">
+      </Cell>
+      <Cell label="Stock">
         {stock ? (
           <Tag tone={stock.tone}>{stock.text}</Tag>
         ) : (
           <span className="faint">Not checked yet</span>
         )}
-      </td>
-      <td data-label="Refurb price" className="figures">
+      </Cell>
+      <Cell label="Refurb price" className="figures">
         <strong className="price">{formatMoney(live?.effective_price_dollars)}</strong>
-      </td>
-      <td data-label="Price new" className="figures">
+      </Cell>
+      <Cell label="Price new" className="figures">
         {formatMoney(live?.msrp_dollars)}
         {live?.discount_pct_vs_msrp != null && (
           <p className="faint small">{formatPercent(live.discount_pct_vs_msrp)} off</p>
         )}
-      </td>
-      <td data-label="Alerts">
+      </Cell>
+      <Cell label="Alerts">
         <ul className="rules">
           {describeRules(item).map((rule) => (
             <li key={rule}>{rule}</li>
           ))}
         </ul>
-      </td>
-      <td className="row-actions">
+      </Cell>
+      <Cell className="row-actions">
         <IconButton
           label={`Price and stock history of ${item.label}`}
           icon="history"
@@ -185,8 +183,8 @@ function WatchRow({
             void onRemove().finally(() => setRemoving(false));
           }}
         />
-      </td>
-    </tr>
+      </Cell>
+    </Row>
   );
 }
 
@@ -324,31 +322,30 @@ function Catalog({
       {shown.length === 0 ? (
         <EmptyState title="Nothing matches">Try a shorter search, or another category.</EmptyState>
       ) : (
-        <Table fits="medium" scroll>
-          <thead>
-            <tr>
-              <th scope="col">Item</th>
-              <th scope="col">Stock</th>
-              <th scope="col">Refurb price</th>
-              <th scope="col">Price new</th>
-              <th scope="col">Off</th>
-              <th scope="col">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((item) => (
-              <CatalogRow
-                key={item.sku}
-                item={item}
-                hot={(item.discount_pct_vs_msrp ?? -1) >= threshold}
-                watched={watchedSkus.has(item.sku.toUpperCase())}
-                onEdit={() => onEdit(item.sku.toUpperCase())}
-                onAdd={() => add(item)}
-              />
-            ))}
-          </tbody>
+        <Table
+          fits="medium"
+          scroll
+          head={
+            <>
+              <Column>Item</Column>
+              <Column>Stock</Column>
+              <Column>Refurb price</Column>
+              <Column>Price new</Column>
+              <Column>Off</Column>
+              <ActionsColumn />
+            </>
+          }
+        >
+          {shown.map((item) => (
+            <CatalogRow
+              key={item.sku}
+              item={item}
+              hot={(item.discount_pct_vs_msrp ?? -1) >= threshold}
+              watched={watchedSkus.has(item.sku.toUpperCase())}
+              onEdit={() => onEdit(item.sku.toUpperCase())}
+              onAdd={() => add(item)}
+            />
+          ))}
         </Table>
       )}
     </section>
@@ -371,25 +368,25 @@ function CatalogRow({
   const [adding, setAdding] = useState(false);
   const stock = describeStock(item.is_on_stock, item.qty);
   return (
-    <tr>
-      <td>
+    <Row>
+      <Cell>
         <ProductCell
           name={item.label}
           href={productUrl(item.slug, item.product_key)}
           sku={item.sku}
           details={[item.mount_system, shortCategory(item.category)]}
         />
-      </td>
-      <td data-label="Stock">
+      </Cell>
+      <Cell label="Stock">
         <Tag tone={stock.tone}>{stock.text}</Tag>
-      </td>
-      <td data-label="Refurb price" className="figures">
+      </Cell>
+      <Cell label="Refurb price" className="figures">
         {formatMoney(item.refurb_dollars)}
-      </td>
-      <td data-label="Price new" className="figures">
+      </Cell>
+      <Cell label="Price new" className="figures">
         {formatMoney(item.msrp_dollars)}
-      </td>
-      <td data-label="Off" className="figures">
+      </Cell>
+      <Cell label="Off" className="figures">
         {item.discount_pct_vs_msrp === null ? (
           <span className="faint">Unknown</span>
         ) : (
@@ -397,8 +394,8 @@ function CatalogRow({
             {formatPercent(item.discount_pct_vs_msrp)}
           </span>
         )}
-      </td>
-      <td className="row-actions">
+      </Cell>
+      <Cell className="row-actions">
         {/* One button that changes, so it keeps the focus once the item is watched. */}
         <Button
           look={watched ? "quiet" : "plain"}
@@ -418,7 +415,7 @@ function CatalogRow({
         >
           {watched ? "Watching" : "Watch"}
         </Button>
-      </td>
-    </tr>
+      </Cell>
+    </Row>
   );
 }

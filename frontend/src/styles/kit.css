@@ -614,6 +614,7 @@ th[aria-sort] .sort-button .icon {
 
 @container (max-width: 64em) {
   .table-frame {
+    position: relative; /* Keeps the hidden header row inside. */
     max-height: none;
     border: 0;
     border-radius: 0;
@@ -627,8 +628,21 @@ th[aria-sort] .sort-button .icon {
     display: block;
   }
 
+  /* Out of sight, but there for screen readers to name each value's column. */
   .table thead {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .sort-button {
+    display: none; /* Nobody should reach a button they can't see. Cards sort by the Sort list. */
+  }
+
+  .cards-only {
+    display: inline;
   }
 
   .table tbody {
@@ -662,6 +676,7 @@ th[aria-sort] .sort-button .icon {
 
   .table td[data-label]::before {
     content: attr(data-label);
+    content: attr(data-label) / ""; /* The header already says it, so don't read it twice. */
     grid-row: 1 / span 4;
     color: var(--ink-faint);
     font-size: var(--text-small);

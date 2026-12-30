@@ -7,7 +7,7 @@ import { EmptyState, LoadError, Tag } from "./bits";
 import { Dialog } from "./Dialog";
 import { Segments } from "./fields";
 import { HistoryChart } from "./HistoryChart";
-import { Table } from "./Table";
+import { Cell, Column, Row, Table } from "./Table";
 
 type View = "daily" | "checks";
 
@@ -123,49 +123,49 @@ function Facts({ history }: { history: HistoryResponse }) {
 
 function DailyTable({ days }: { days: DailyPoint[] }) {
   return (
-    <Table fits="narrow">
-      <thead>
-        <tr>
-          <th scope="col">Day</th>
-          <th scope="col">Refurb price</th>
-          <th scope="col">Price new</th>
-          <th scope="col">Stock</th>
-          <th scope="col">Movement</th>
-        </tr>
-      </thead>
-      <tbody>
-        {days.toReversed().map((day) => (
-          <tr key={day.date}>
-            <td>
-              <strong>{formatDay(day.date)}</strong>
-            </td>
-            <td data-label="Refurb price" className="figures">
-              {formatMoney(day.effective_price_dollars)}
-              {day.low_price_dollars !== day.high_price_dollars && (
-                <p className="faint small">
-                  {formatMoney(day.low_price_dollars)} to {formatMoney(day.high_price_dollars)}
-                </p>
-              )}
-            </td>
-            <td data-label="Price new" className="figures">
-              {formatMoney(day.msrp_dollars)}
-            </td>
-            <td data-label="Stock" className="figures">
-              {day.open_quantity === day.close_quantity
-                ? day.close_quantity
-                : `${day.open_quantity} to ${day.close_quantity}`}
-              {day.high_quantity !== day.low_quantity && (
-                <p className="faint small">
-                  Between {day.low_quantity} and {day.high_quantity}
-                </p>
-              )}
-            </td>
-            <td data-label="Movement">
-              <Movement day={day} />
-            </td>
-          </tr>
-        ))}
-      </tbody>
+    <Table
+      fits="narrow"
+      head={
+        <>
+          <Column>Day</Column>
+          <Column>Refurb price</Column>
+          <Column>Price new</Column>
+          <Column>Stock</Column>
+          <Column>Movement</Column>
+        </>
+      }
+    >
+      {days.toReversed().map((day) => (
+        <Row key={day.date}>
+          <Cell>
+            <strong>{formatDay(day.date)}</strong>
+          </Cell>
+          <Cell label="Refurb price" className="figures">
+            {formatMoney(day.effective_price_dollars)}
+            {day.low_price_dollars !== day.high_price_dollars && (
+              <p className="faint small">
+                {formatMoney(day.low_price_dollars)} to {formatMoney(day.high_price_dollars)}
+              </p>
+            )}
+          </Cell>
+          <Cell label="Price new" className="figures">
+            {formatMoney(day.msrp_dollars)}
+          </Cell>
+          <Cell label="Stock" className="figures">
+            {day.open_quantity === day.close_quantity
+              ? day.close_quantity
+              : `${day.open_quantity} to ${day.close_quantity}`}
+            {day.high_quantity !== day.low_quantity && (
+              <p className="faint small">
+                Between {day.low_quantity} and {day.high_quantity}
+              </p>
+            )}
+          </Cell>
+          <Cell label="Movement">
+            <Movement day={day} />
+          </Cell>
+        </Row>
+      ))}
     </Table>
   );
 }
@@ -184,38 +184,38 @@ function Movement({ day }: { day: DailyPoint }) {
 
 function ChecksTable({ points }: { points: HistoryPoint[] }) {
   return (
-    <Table fits="narrow">
-      <thead>
-        <tr>
-          <th scope="col">Recorded</th>
-          <th scope="col">Refurb price</th>
-          <th scope="col">Usual refurb price</th>
-          <th scope="col">Price new</th>
-          <th scope="col">Stock</th>
-        </tr>
-      </thead>
-      <tbody>
-        {points.toReversed().map((point) => {
-          const stock = describeStock(point.is_on_stock, point.available_quantity);
-          return (
-            <tr key={point.recorded_at}>
-              <td className="figures">{formatDateTime(point.recorded_at)}</td>
-              <td data-label="Refurb price" className="figures">
-                {formatMoney(point.effective_price_dollars)}
-              </td>
-              <td data-label="Usual refurb price" className="figures">
-                {formatMoney(point.refurb_reg_dollars)}
-              </td>
-              <td data-label="Price new" className="figures">
-                {formatMoney(point.msrp_dollars)}
-              </td>
-              <td data-label="Stock">
-                <Tag tone={stock.tone}>{stock.text}</Tag>
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
+    <Table
+      fits="narrow"
+      head={
+        <>
+          <Column>Recorded</Column>
+          <Column>Refurb price</Column>
+          <Column>Usual refurb price</Column>
+          <Column>Price new</Column>
+          <Column>Stock</Column>
+        </>
+      }
+    >
+      {points.toReversed().map((point) => {
+        const stock = describeStock(point.is_on_stock, point.available_quantity);
+        return (
+          <Row key={point.recorded_at}>
+            <Cell className="figures">{formatDateTime(point.recorded_at)}</Cell>
+            <Cell label="Refurb price" className="figures">
+              {formatMoney(point.effective_price_dollars)}
+            </Cell>
+            <Cell label="Usual refurb price" className="figures">
+              {formatMoney(point.refurb_reg_dollars)}
+            </Cell>
+            <Cell label="Price new" className="figures">
+              {formatMoney(point.msrp_dollars)}
+            </Cell>
+            <Cell label="Stock">
+              <Tag tone={stock.tone}>{stock.text}</Tag>
+            </Cell>
+          </Row>
+        );
+      })}
     </Table>
   );
 }

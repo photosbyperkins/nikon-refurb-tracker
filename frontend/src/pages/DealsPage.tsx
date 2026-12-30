@@ -29,7 +29,7 @@ import { useDebounced, useSearchShortcut } from "../state/hooks";
 import { goTo } from "../state/route";
 import { useToasts } from "../state/toasts";
 import { useTracker } from "../state/tracker";
-import { Table } from "../components/Table";
+import { ActionsColumn, Cell, Column, Row, Table } from "../components/Table";
 
 /** The categories people ask for most, under shorter names. */
 const QUICK_CATEGORIES: { value: string; label: string }[] = [
@@ -281,9 +281,10 @@ export function DealsPage() {
           </EmptyState>
         ) : (
           deals && (
-            <Table fits="wide">
-              <thead>
-                <tr>
+            <Table
+              fits="wide"
+              head={
+                <>
                   <SortHeader column="name" filters={filters} onSort={change}>
                     Item
                   </SortHeader>
@@ -293,32 +294,29 @@ export function DealsPage() {
                   <SortHeader column="price" filters={filters} onSort={change}>
                     Refurb price
                   </SortHeader>
-                  <th scope="col">Price new</th>
+                  <Column>Price new</Column>
                   <SortHeader column="savings" filters={filters} onSort={change}>
                     Off
                   </SortHeader>
-                  <th scope="col">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {deals.items.map((deal) => (
-                  <DealRow
-                    key={deal.sku}
-                    deal={deal}
-                    hot={(deal.discount_pct_vs_msrp ?? -1) >= threshold}
-                    changed={changedSkus.has(deal.sku.toUpperCase())}
-                    watched={watchedSkus.has(deal.sku.toUpperCase())}
-                    editing={editingSku === deal.sku}
-                    onEdit={() => setEditingSku(deal.sku)}
-                    onCancelEdit={() => setEditingSku(null)}
-                    onSaveMsrp={(dollars) => saveMsrp(deal, dollars)}
-                    onHistory={() => setHistorySku(deal.sku)}
-                    onWatch={() => watchDeal(deal)}
-                  />
-                ))}
-              </tbody>
+                  <ActionsColumn />
+                </>
+              }
+            >
+              {deals.items.map((deal) => (
+                <DealRow
+                  key={deal.sku}
+                  deal={deal}
+                  hot={(deal.discount_pct_vs_msrp ?? -1) >= threshold}
+                  changed={changedSkus.has(deal.sku.toUpperCase())}
+                  watched={watchedSkus.has(deal.sku.toUpperCase())}
+                  editing={editingSku === deal.sku}
+                  onEdit={() => setEditingSku(deal.sku)}
+                  onCancelEdit={() => setEditingSku(null)}
+                  onSaveMsrp={(dollars) => saveMsrp(deal, dollars)}
+                  onHistory={() => setHistorySku(deal.sku)}
+                  onWatch={() => watchDeal(deal)}
+                />
+              ))}
             </Table>
           )
         )}
@@ -378,16 +376,13 @@ function SortHeader({
 }) {
   const direction = sortDirection(column, filters.sort);
   return (
-    <th scope="col" aria-sort={direction ?? undefined}>
-      <button
-        type="button"
-        className="sort-button"
-        onClick={() => onSort({ sort: nextSort(column, filters.sort) })}
-      >
-        {children}
-        <Icon name={direction === "ascending" ? "up" : "down"} size={14} />
-      </button>
-    </th>
+    <Column
+      sorted={direction ?? undefined}
+      onSort={() => onSort({ sort: nextSort(column, filters.sort) })}
+      sortIcon={<Icon name={direction === "ascending" ? "up" : "down"} size={14} />}
+    >
+      {children}
+    </Column>
   );
 }
 
@@ -420,12 +415,12 @@ function DealRow({
   const velocity = describeVelocity(deal.velocity);
 
   return (
-    <tr
+    <Row
       data-out={!deal.is_on_stock || undefined}
       data-hot={(hot && deal.is_on_stock) || undefined}
       data-changed={changed || undefined}
     >
-      <td>
+      <Cell>
         <ProductCell
           name={deal.name}
           href={deal.product_url}
@@ -448,8 +443,8 @@ function DealRow({
             </div>
           )}
         </ProductCell>
-      </td>
-      <td data-label="Stock">
+      </Cell>
+      <Cell label="Stock">
         <Tag tone={stock.tone}>{stock.text}</Tag>
         {sellout && (
           <p className="small" data-tone={sellout.tone}>
@@ -457,8 +452,8 @@ function DealRow({
           </p>
         )}
         {velocity && <p className="faint small">{velocity}</p>}
-      </td>
-      <td data-label="Refurb price" className="figures">
+      </Cell>
+      <Cell label="Refurb price" className="figures">
         <strong className="price">{formatMoney(deal.effective_price_dollars)}</strong>
         {deal.is_extra_refurb_sale && (
           <p className="faint small">
@@ -466,8 +461,8 @@ function DealRow({
             {formatPercent(deal.discount_pct_vs_refurb_reg)} less
           </p>
         )}
-      </td>
-      <td data-label="Price new" className="figures">
+      </Cell>
+      <Cell label="Price new" className="figures">
         <MsrpCell
           deal={deal}
           editing={editing}
@@ -475,8 +470,8 @@ function DealRow({
           onCancel={onCancelEdit}
           onSave={onSaveMsrp}
         />
-      </td>
-      <td data-label="Off" className="figures">
+      </Cell>
+      <Cell label="Off" className="figures">
         {deal.discount_pct_vs_msrp === null ? (
           <span className="faint">Unknown</span>
         ) : (
@@ -487,8 +482,8 @@ function DealRow({
             <p className="faint small">Save {formatMoney(deal.savings_vs_msrp_dollars)}</p>
           </>
         )}
-      </td>
-      <td className="row-actions">
+      </Cell>
+      <Cell className="row-actions">
         <IconButton
           label={`Price and stock history of ${deal.name}`}
           icon="history"
@@ -522,7 +517,7 @@ function DealRow({
           Buy
           <Icon name="open" size={14} />
         </LinkButton>
-      </td>
-    </tr>
+      </Cell>
+    </Row>
   );
 }
