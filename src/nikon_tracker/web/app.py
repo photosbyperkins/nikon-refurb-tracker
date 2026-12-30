@@ -424,13 +424,16 @@ def create_app(
         slug = req.slug.strip()
         product_key = req.product_key.strip().upper()
         label = req.label.strip()
+        sku_is_a_guess = False
 
         if req.url_or_sku.strip():
             parsed = parse_nikon_url(req.url_or_sku.strip())
             if parsed:
                 slug, product_key = parsed[0], parsed[1].upper()
                 if not sku:
+                    # An address names the product page, which can sell under another SKU.
                     sku = product_key
+                    sku_is_a_guess = True
             elif not sku:
                 sku = req.url_or_sku.strip().upper()
 
@@ -471,7 +474,7 @@ def create_app(
                     for _, updated in pairs:
                         if updated.sku.upper() == sku:
                             live_snap = updated
-                    if live_snap is None:
+                    if live_snap is None and sku_is_a_guess:
                         live_snap = pairs[0][1]
                         sku = live_snap.sku.upper()
             except Exception:

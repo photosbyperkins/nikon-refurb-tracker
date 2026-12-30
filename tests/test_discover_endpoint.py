@@ -1,4 +1,4 @@
-"""Sitemap discovery and manual MSRP updates through the in-process API."""
+"""Sitemap discovery, manual MSRPs and watchlist additions through the in-process API."""
 
 from __future__ import annotations
 
@@ -123,3 +123,36 @@ async def test_unknown_sku_returns_404(client: httpx.AsyncClient, db: TrackerDat
     assert response.json() == {"detail": "SKU UNKNOWN not found"}
     assert db.get_variant("UNKNOWN") is None
     assert db.get_manual_msrps() == {}
+
+
+@pytest.mark.asyncio
+async def test_watching_a_missing_sku_leaves_other_rules_alone(
+    client: httpx.AsyncClient, db: TrackerDatabase, scraper: AsyncMock
+) -> None:
+    camera = {"slug": "z-8-refurbished", "product_key": "1695Q", "label": "My Z 8"}
+    await client.post("/api/watchlist", json={**camera, "sku": "1695Q", "max_price_dollars": 1500})
+    # Nikon's page doesn't list the kit right now, only the body.
+    scraper.fetch_product_by_url_or_slug.return_value = [_camera("1695Q", 4)]
+
+    kit = {"slug": "z-8-refurbished", "product_key": "1695Q", "label": "Z 8 kit", "sku": "2045Q"}
+    response = await client.post("/api/watchlist", json=kit)
+    assert response.status_code == 200
+    assert response.json()["sku"] == "2045Q"
+    assert response.json()["live_variant"] is None
+
+    rules = {entry.sku: entry for entry in db.get_watchlist()}
+    assert rules["2045Q"].label == "Z 8 kit"
+    assert (rules["1695Q"].label, rules["1695Q"].max_price_dollars) == ("My Z 8", 1500)
+
+
+@pytest.mark.asyncio
+async def test_watching_an_address_uses_the_sku_on_the_page(
+    client: httpx.AsyncClient, db: TrackerDatabase, scraper: AsyncMock
+) -> None:
+    scraper.fetch_product_by_url_or_slug.return_value = [_camera("1695B", 2)]
+    address = "https://www.nikonusa.com/p/z-8-refurbished/1700Q/overview"
+    response = await client.post("/api/watchlist", json={"url_or_sku": address})
+    assert response.status_code == 200
+    assert response.json()["sku"] == "1695B"
+    assert response.json()["live_variant"]["available_quantity"] == 2
+    assert "1695B" in {entry.sku for entry in db.get_watchlist()}
