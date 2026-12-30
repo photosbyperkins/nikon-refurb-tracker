@@ -498,7 +498,12 @@ class NikonUSAClient:
                 bundle_list = attrs.get("bundleWithList")
                 color = attrs.get("color")
                 if isinstance(kit_items, list) and kit_items:
-                    variant_label = f"Kit ({', '.join(str(k) for k in kit_items)})"
+                    # The catalog lists product keys; product pages list whole product records.
+                    kit_names = [
+                        str(k.get("name") or k.get("key") or "") if isinstance(k, dict) else str(k)
+                        for k in kit_items
+                    ]
+                    variant_label = f"Kit ({', '.join(name for name in kit_names if name)})"
                 elif isinstance(bundle_list, list) and bundle_list:
                     lens_names = [
                         str(b.get("name") or b.get("label") or "")

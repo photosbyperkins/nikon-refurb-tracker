@@ -248,3 +248,30 @@ async def test_scraper_catalog_and_true_msrp_resolver(tmp_path: Path) -> None:
 def test_extract_next_data_error() -> None:
     with pytest.raises(ValueError):
         extract_next_data_from_html("<html><body>No script here</body></html>")
+
+
+@pytest.mark.parametrize(
+    ("kit_items", "name"),
+    [
+        (["20072", "20085"], "Z 6II — Kit (20072, 20085)"),
+        (
+            [{"key": "20072", "name": "NIKKOR Z 24-70mm f/4 S", "variants": [{"sku": "20072"}]}],
+            "Z 6II — Kit (NIKKOR Z 24-70mm f/4 S)",
+        ),
+        ([{"key": "20072"}, {}], "Z 6II — Kit (20072)"),
+    ],
+)
+def test_kit_name_from_product_keys_or_whole_records(kit_items: list[object], name: str) -> None:
+    price = {"centAmount": 109995}
+    product = {
+        "name": "Z 6II",
+        "key": "1659B",
+        "slug": "z-6ii-refurbished",
+        "variants": [
+            {"sku": "1659B", "price": price, "attributes": {"bodyOnly": True}},
+            {"sku": "1663B", "price": price, "attributes": {"kitItems": kit_items}},
+        ],
+    }
+    body, kit = NikonUSAClient._parse_product_variants(product)
+    assert body.name == "Z 6II — Body Only"
+    assert kit.name == name
