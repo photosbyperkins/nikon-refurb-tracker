@@ -1,0 +1,687 @@
+{
+  "$defs": {
+    "AlertEvent": {
+      "description": "Triggered alert event ready for multi-channel dispatch and logging.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "event_type": {
+          "enum": [
+            "SUB_50_MSRP",
+            "FLASH_SALE_DROP",
+            "WATCHLIST_PRICE",
+            "WATCHLIST_PRICE_DROP",
+            "WATCHLIST_RESTOCK",
+            "TEST_ALERT"
+          ],
+          "title": "Event Type",
+          "type": "string"
+        },
+        "sku": {
+          "title": "Sku",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "product_url": {
+          "title": "Product Url",
+          "type": "string"
+        },
+        "image_url": {
+          "default": "",
+          "title": "Image Url",
+          "type": "string"
+        },
+        "effective_price_dollars": {
+          "title": "Effective Price Dollars",
+          "type": "number"
+        },
+        "msrp_dollars": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Msrp Dollars"
+        },
+        "discount_pct_vs_msrp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Discount Pct Vs Msrp"
+        },
+        "available_quantity": {
+          "default": 0,
+          "title": "Available Quantity",
+          "type": "integer"
+        },
+        "previous_price_dollars": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Price Dollars"
+        },
+        "auto_open_browser": {
+          "default": false,
+          "title": "Auto Open Browser",
+          "type": "boolean"
+        },
+        "channels_sent": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Channels Sent",
+          "type": "array"
+        },
+        "triggered_at": {
+          "title": "Triggered At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "event_type",
+        "sku",
+        "name",
+        "title",
+        "message",
+        "product_url",
+        "image_url",
+        "effective_price_dollars",
+        "msrp_dollars",
+        "discount_pct_vs_msrp",
+        "available_quantity",
+        "previous_price_dollars",
+        "auto_open_browser",
+        "channels_sent",
+        "triggered_at"
+      ],
+      "title": "AlertEvent",
+      "type": "object"
+    },
+    "TrackerSettings": {
+      "description": "Global tracker & notification settings persisted in SQLite.",
+      "properties": {
+        "poll_interval_seconds": {
+          "default": 60,
+          "maximum": 3600,
+          "minimum": 15,
+          "title": "Poll Interval Seconds",
+          "type": "integer"
+        },
+        "global_discount_threshold_pct": {
+          "default": 50.0,
+          "description": "Trigger hot-deal alerts when refurb price is at least this % off New MSRP (50% = <= 50% of MSRP)",
+          "maximum": 95.0,
+          "minimum": 5.0,
+          "title": "Global Discount Threshold Pct",
+          "type": "number"
+        },
+        "alert_on_any_extra_refurb_sale": {
+          "default": true,
+          "description": "Alert when a new refurb flash sale drops an in-stock item's price by >= 5%",
+          "title": "Alert On Any Extra Refurb Sale",
+          "type": "boolean"
+        },
+        "alert_cooldown_minutes": {
+          "default": 360,
+          "description": "Minimum minutes before re-alerting on the exact same SKU at the same price",
+          "minimum": 1,
+          "title": "Alert Cooldown Minutes",
+          "type": "integer"
+        },
+        "desktop_notifications_enabled": {
+          "default": true,
+          "title": "Desktop Notifications Enabled",
+          "type": "boolean"
+        },
+        "desktop_sound_enabled": {
+          "default": true,
+          "title": "Desktop Sound Enabled",
+          "type": "boolean"
+        },
+        "auto_open_browser_on_sub50": {
+          "default": false,
+          "title": "Auto Open Browser On Sub50",
+          "type": "boolean"
+        },
+        "ntfy_enabled": {
+          "default": false,
+          "title": "Ntfy Enabled",
+          "type": "boolean"
+        },
+        "ntfy_server_url": {
+          "default": "https://ntfy.sh",
+          "title": "Ntfy Server Url",
+          "type": "string"
+        },
+        "ntfy_topic": {
+          "default": "",
+          "title": "Ntfy Topic",
+          "type": "string"
+        },
+        "ntfy_token": {
+          "default": "",
+          "title": "Ntfy Token",
+          "type": "string"
+        },
+        "discord_enabled": {
+          "default": false,
+          "title": "Discord Enabled",
+          "type": "boolean"
+        },
+        "discord_webhook_url": {
+          "default": "",
+          "title": "Discord Webhook Url",
+          "type": "string"
+        },
+        "telegram_enabled": {
+          "default": false,
+          "title": "Telegram Enabled",
+          "type": "boolean"
+        },
+        "telegram_bot_token": {
+          "default": "",
+          "title": "Telegram Bot Token",
+          "type": "string"
+        },
+        "telegram_chat_id": {
+          "default": "",
+          "title": "Telegram Chat Id",
+          "type": "string"
+        },
+        "pushover_enabled": {
+          "default": false,
+          "title": "Pushover Enabled",
+          "type": "boolean"
+        },
+        "pushover_user_key": {
+          "default": "",
+          "title": "Pushover User Key",
+          "type": "string"
+        },
+        "pushover_api_token": {
+          "default": "",
+          "title": "Pushover Api Token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "poll_interval_seconds",
+        "global_discount_threshold_pct",
+        "alert_on_any_extra_refurb_sale",
+        "alert_cooldown_minutes",
+        "desktop_notifications_enabled",
+        "desktop_sound_enabled",
+        "auto_open_browser_on_sub50",
+        "ntfy_enabled",
+        "ntfy_server_url",
+        "ntfy_topic",
+        "ntfy_token",
+        "discord_enabled",
+        "discord_webhook_url",
+        "telegram_enabled",
+        "telegram_bot_token",
+        "telegram_chat_id",
+        "pushover_enabled",
+        "pushover_user_key",
+        "pushover_api_token"
+      ],
+      "title": "TrackerSettings",
+      "type": "object"
+    },
+    "VariantSnapshot": {
+      "description": "Represents the live or stored state of a single NikonUSA refurbished SKU variant.",
+      "properties": {
+        "sku": {
+          "title": "Sku",
+          "type": "string"
+        },
+        "new_sku": {
+          "default": "",
+          "title": "New Sku",
+          "type": "string"
+        },
+        "product_key": {
+          "title": "Product Key",
+          "type": "string"
+        },
+        "new_product_key": {
+          "default": "",
+          "title": "New Product Key",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "variant_label": {
+          "default": "",
+          "title": "Variant Label",
+          "type": "string"
+        },
+        "slug": {
+          "title": "Slug",
+          "type": "string"
+        },
+        "new_slug": {
+          "default": "",
+          "title": "New Slug",
+          "type": "string"
+        },
+        "category": {
+          "default": "Refurbished",
+          "title": "Category",
+          "type": "string"
+        },
+        "product_type_key": {
+          "default": "",
+          "title": "Product Type Key",
+          "type": "string"
+        },
+        "product_url": {
+          "title": "Product Url",
+          "type": "string"
+        },
+        "image_url": {
+          "default": "",
+          "title": "Image Url",
+          "type": "string"
+        },
+        "refurb_reg_cents": {
+          "description": "Regular refurbished price in cents",
+          "title": "Refurb Reg Cents",
+          "type": "integer"
+        },
+        "refurb_sale_cents": {
+          "description": "Current effective refurbished price in cents",
+          "title": "Refurb Sale Cents",
+          "type": "integer"
+        },
+        "new_retail_cents": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Current brand-new retail price on NikonUSA in cents",
+          "title": "New Retail Cents"
+        },
+        "true_msrp_cents": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Official brand-new MSRP in cents",
+          "title": "True Msrp Cents"
+        },
+        "msrp_source": {
+          "default": "unknown",
+          "enum": [
+            "new_catalog",
+            "refurb_base",
+            "manual",
+            "unknown"
+          ],
+          "title": "Msrp Source",
+          "type": "string"
+        },
+        "promo_message": {
+          "default": "",
+          "title": "Promo Message",
+          "type": "string"
+        },
+        "is_on_stock": {
+          "default": false,
+          "title": "Is On Stock",
+          "type": "boolean"
+        },
+        "available_quantity": {
+          "default": 0,
+          "title": "Available Quantity",
+          "type": "integer"
+        },
+        "add_to_cart_status": {
+          "default": "OUT_OF_STOCK",
+          "title": "Add To Cart Status",
+          "type": "string"
+        },
+        "lowest_seen_cents": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lowest Seen Cents"
+        },
+        "highest_seen_cents": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Highest Seen Cents"
+        },
+        "last_in_stock_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last In Stock At"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "string"
+        },
+        "effective_price_dollars": {
+          "readOnly": true,
+          "title": "Effective Price Dollars",
+          "type": "number"
+        },
+        "refurb_reg_dollars": {
+          "readOnly": true,
+          "title": "Refurb Reg Dollars",
+          "type": "number"
+        },
+        "msrp_dollars": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "Msrp Dollars"
+        },
+        "new_retail_dollars": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "New Retail Dollars"
+        },
+        "savings_vs_msrp_dollars": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "readOnly": true,
+          "title": "Savings Vs Msrp Dollars"
+        },
+        "pct_of_msrp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Current refurbished price as a percentage of official New MSRP (e.g., 46.8 means 46.8% of MSRP).",
+          "readOnly": true,
+          "title": "Pct Of Msrp"
+        },
+        "discount_pct_vs_msrp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Total discount percentage off official New MSRP (e.g., 53.2 means 53.2% off MSRP).",
+          "readOnly": true,
+          "title": "Discount Pct Vs Msrp"
+        },
+        "discount_pct_vs_refurb_reg": {
+          "description": "Extra promotional discount percentage off the regular refurbished price.",
+          "readOnly": true,
+          "title": "Discount Pct Vs Refurb Reg",
+          "type": "number"
+        },
+        "is_sub_50_msrp": {
+          "description": "True when refurbished sale price is at or below 50% of the official New MSRP.",
+          "readOnly": true,
+          "title": "Is Sub 50 Msrp",
+          "type": "boolean"
+        },
+        "is_extra_refurb_sale": {
+          "description": "True when an additional refurbished flash sale discount is active below regular refurb price.",
+          "readOnly": true,
+          "title": "Is Extra Refurb Sale",
+          "type": "boolean"
+        },
+        "is_all_time_low": {
+          "description": "True when current price is at the all-time lowest recorded price and represents a markdown.",
+          "readOnly": true,
+          "title": "Is All Time Low",
+          "type": "boolean"
+        },
+        "mount_system": {
+          "description": "Mount & sensor system classification (Z-Mount FX, Z-Mount DX, F-Mount, Optics & Accessories).",
+          "readOnly": true,
+          "title": "Mount System",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sku",
+        "new_sku",
+        "product_key",
+        "new_product_key",
+        "name",
+        "variant_label",
+        "slug",
+        "new_slug",
+        "category",
+        "product_type_key",
+        "product_url",
+        "image_url",
+        "refurb_reg_cents",
+        "refurb_sale_cents",
+        "new_retail_cents",
+        "true_msrp_cents",
+        "msrp_source",
+        "promo_message",
+        "is_on_stock",
+        "available_quantity",
+        "add_to_cart_status",
+        "lowest_seen_cents",
+        "highest_seen_cents",
+        "last_in_stock_at",
+        "updated_at",
+        "effective_price_dollars",
+        "refurb_reg_dollars",
+        "msrp_dollars",
+        "new_retail_dollars",
+        "savings_vs_msrp_dollars",
+        "pct_of_msrp",
+        "discount_pct_vs_msrp",
+        "discount_pct_vs_refurb_reg",
+        "is_sub_50_msrp",
+        "is_extra_refurb_sale",
+        "is_all_time_low",
+        "mount_system"
+      ],
+      "title": "VariantSnapshot",
+      "type": "object"
+    },
+    "WatchlistEntry": {
+      "description": "User-configured product/SKU watchlist item with custom alert rules.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "sku": {
+          "description": "Refurbished SKU (e.g. 1761Q, 1695B, 1659B)",
+          "title": "Sku",
+          "type": "string"
+        },
+        "slug": {
+          "description": "Refurbished product slug (e.g. z-f-refurbished)",
+          "title": "Slug",
+          "type": "string"
+        },
+        "product_key": {
+          "description": "Refurbished product key (e.g. 1761Q)",
+          "title": "Product Key",
+          "type": "string"
+        },
+        "label": {
+          "description": "Display name for the watchlisted item",
+          "title": "Label",
+          "type": "string"
+        },
+        "max_price_dollars": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Alert when price is at or below this USD amount",
+          "title": "Max Price Dollars"
+        },
+        "min_discount_pct_msrp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 50.0,
+          "description": "Alert when % off MSRP is at or above this threshold",
+          "title": "Min Discount Pct Msrp"
+        },
+        "notify_on_restock": {
+          "default": true,
+          "description": "Alert immediately when stock transitions from 0 to >0",
+          "title": "Notify On Restock",
+          "type": "boolean"
+        },
+        "notify_on_price_drop": {
+          "default": true,
+          "description": "Alert whenever in-stock price drops below its previous recorded price",
+          "title": "Notify On Price Drop",
+          "type": "boolean"
+        },
+        "auto_open_browser": {
+          "default": false,
+          "description": "Automatically open NikonUSA product page in browser on hit",
+          "title": "Auto Open Browser",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "sku",
+        "slug",
+        "product_key",
+        "label",
+        "max_price_dollars",
+        "min_discount_pct_msrp",
+        "notify_on_restock",
+        "notify_on_price_drop",
+        "auto_open_browser",
+        "enabled",
+        "created_at"
+      ],
+      "title": "WatchlistEntry",
+      "type": "object"
+    }
+  },
+  "title": "TrackerModels"
+}

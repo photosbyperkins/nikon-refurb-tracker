@@ -33,3 +33,9 @@ Thumbs.db
 .pytest_cache/
 .ruff_cache/
 .coverage
+
+# Frontend tooling
+node_modules/
+/frontend/coverage/
+/frontend/playwright-report/
+/frontend/test-results/

@@ -391,6 +391,15 @@ CATALOG_CATEGORIES: list[str] = [
     "Legacy AF / Manual F-Mount Lenses",
 ]
 
+# Every value classify_nikon_mount() can return, in the order the dashboard lists them.
+MOUNT_SYSTEMS: list[str] = [
+    "Z-Mount FX",
+    "Z-Mount DX",
+    "F-Mount",
+    "Optics & Accessories",
+]
+
+
 def classify_nikon_category(product_type_key: str, slug: str) -> str:
     """Map NikonUSA productTypeKey and slug into unified human-readable categories."""
     p_type = (product_type_key or "").strip().lower()
