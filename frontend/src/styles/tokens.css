@@ -1,0 +1,99 @@
+/*
+ * Colors, type and spacing. Everything else reads from here.
+ * contrast.test.ts checks that text stays readable on every surface in both themes.
+ *
+ * Meaning of the colors, always next to words:
+ *   brand  meets your deal threshold, and the main action
+ *   good   in stock          low    running out
+ *   alarm  errors, about to sell out
+ */
+:root {
+  --face-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --face-text: "Outfit", system-ui, "Segoe UI", sans-serif;
+  --face-code: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+
+  --text-tiny: 0.75rem;
+  --text-small: 0.8125rem;
+  --text-body: 0.9rem;
+  --text-large: 1.0625rem;
+  --text-title: 2rem;
+  --text-score: 3.25rem;
+
+  --gap-1: 0.25rem;
+  --gap-2: 0.5rem;
+  --gap-3: 0.75rem;
+  --gap-4: 1rem;
+  --gap-5: 1.5rem;
+  --gap-6: 2rem;
+
+  --corner-small: 4px;
+  --corner: 7px;
+  --corner-large: 12px;
+
+  --rail-width: 240px;
+  --tabs-height: 0px;
+  --quick: 130ms ease-out;
+
+  --brand: #f6d300;
+  --on-brand: #171b21;
+
+  color-scheme: dark;
+  --page: #11151b;
+  --panel: #191f28;
+  --raised: #222a35;
+  --pressed: #2d3744;
+  --edge: #2b3441;
+  --edge-strong: #465263;
+  --control: #6d7889;
+  --ink: #edf0f4;
+  --ink-soft: #adb6c4;
+  --ink-faint: #8c96a6;
+  --brand-ink: #f6d300;
+  --mark: #f6d300;
+  --good: #4fcb8d;
+  --low: #ffb35c;
+  --alarm: #ff7a70;
+  --note: #7fb2ff;
+  --chart-price: #4a90ee;
+  --chart-stock: #1fa08c;
+  --veil: rgb(6 9 13 / 0.68);
+  --lift: 0 20px 48px -16px rgb(0 0 0 / 0.7);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #f1f3f6;
+  --panel: #ffffff;
+  --raised: #f7f8fa;
+  --pressed: #e5e9ee;
+  --edge: #dce1e8;
+  --edge-strong: #b6bfcb;
+  --control: #7b8695;
+  --ink: #171b21;
+  --ink-soft: #4a5462;
+  --ink-faint: #5f6978;
+  --brand-ink: #695a00;
+  --mark: #171b21;
+  --good: #0f7347;
+  --low: #9a4f00;
+  --alarm: #bd2a22;
+  --note: #1f5fc4;
+  --chart-price: #2a6fd0;
+  --chart-stock: #12866f;
+  --veil: rgb(23 27 33 / 0.45);
+  --lift: 0 20px 48px -20px rgb(23 27 33 / 0.4);
+}
+
+@media (max-width: 900px) {
+  :root {
+    --tabs-height: 60px;
+    --text-title: 1.7rem;
+    --text-score: 2.6rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --quick: 0ms;
+  }
+}

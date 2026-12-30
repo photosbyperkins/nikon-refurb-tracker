@@ -44,3 +44,8 @@ export function filterCatalog(
 export function productUrl(slug: string, productKey: string): string {
   return `https://www.nikonusa.com/p/${encodeURIComponent(slug)}/${encodeURIComponent(productKey)}/overview`;
 }
+
+/** A category without its bracketed part: "Mirrorless Cameras (Z Series)" is "Mirrorless Cameras". */
+export function shortCategory(category: string): string {
+  return category.replace(/ \(.*\)$/, "");
+}

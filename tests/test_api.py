@@ -76,7 +76,7 @@ def test_api_endpoints(tmp_path: Path) -> None:
 
     index_res = client.get("/")
     assert index_res.status_code == 200
-    assert "live-deals-table" in index_res.text
+    assert '<div id="root"></div>' in index_res.text
 
     # 3. Manual MSRP override endpoint (case-insensitive SKU)
     override_res = client.post("/api/deals/1659b/msrp", json={"msrp_dollars": 1999.95})

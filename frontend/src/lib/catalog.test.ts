@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogItem } from "../api/types";
-import { filterCatalog, productUrl } from "./catalog";
+import { filterCatalog, productUrl, shortCategory } from "./catalog";
 
 const sampleItems: CatalogItem[] = [
   {
@@ -127,5 +127,12 @@ describe("productUrl", () => {
     expect(productUrl("z 8/body", "1695 Q")).toBe(
       "https://www.nikonusa.com/p/z%208%2Fbody/1695%20Q/overview",
     );
+  });
+});
+
+describe("shortCategory", () => {
+  it("drops a bracketed ending and leaves other names alone", () => {
+    expect(shortCategory("Mirrorless Cameras (Z Series)")).toBe("Mirrorless Cameras");
+    expect(shortCategory("DSLR Cameras")).toBe("DSLR Cameras");
   });
 });

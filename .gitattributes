@@ -1,0 +1,12 @@
+* text=auto
+
+# The dashboard's build, made by "npm run build" in frontend/. Kept in the repository so that
+# installing with pip doesn't need Node.
+src/nikon_tracker/web/static/** linguist-generated
+src/nikon_tracker/web/static/**/*.js text eol=lf -diff
+src/nikon_tracker/web/static/**/*.css text eol=lf -diff
+src/nikon_tracker/web/static/**/*.html text eol=lf
+src/nikon_tracker/web/static/**/*.svg text eol=lf
+src/nikon_tracker/web/static/**/*.txt text eol=lf
+frontend/src/api/generated/** linguist-generated text eol=lf
+*.woff2 binary
