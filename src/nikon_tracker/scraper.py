@@ -477,11 +477,8 @@ class NikonUSAClient:
                 continue
 
             disc_obj = var.get("discountedPrice")
-            sale_cents = (
-                disc_obj.get("centAmount")
-                if isinstance(disc_obj, dict) and isinstance(disc_obj.get("centAmount"), int)
-                else reg_cents
-            )
+            discount = disc_obj.get("centAmount") if isinstance(disc_obj, dict) else None
+            sale_cents = discount if isinstance(discount, int) else reg_cents
 
             custom_fields = price_obj.get("custom", {}).get("fields", {})
             base_cents = custom_fields.get("basePrice", {}).get("centAmount")
