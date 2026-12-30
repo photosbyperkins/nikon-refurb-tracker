@@ -3,6 +3,7 @@ import { expect, names, test } from "./fixtures";
 
 for (const theme of ["dark", "light"] as const) {
   test(`no accessibility problems in the ${theme} theme`, async ({ page }) => {
+    test.slow(); // Six scans, which take long on a busy computer.
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     const problems: string[] = [];
     const scan = async (where: string) => {
@@ -20,7 +21,7 @@ for (const theme of ["dark", "light"] as const) {
       if (name === "settings")
         await expect(page.getByLabel("Seconds between checks")).toBeVisible();
       else await expect(names(page).first()).toBeVisible();
-      if (name === "watchlist") await page.getByRole("searchbox").fill("180-600"); // Not all 266.
+      if (name === "watchlist") await page.getByRole("searchbox").fill("180-600"); // Not all of them.
       await scan(name);
     }
 
@@ -31,6 +32,11 @@ for (const theme of ["dark", "light"] as const) {
       .click();
     await expect(page.getByRole("dialog").getByRole("slider")).toBeVisible();
     await scan("history");
+
+    await page.goto("/#watchlist");
+    await page.getByRole("button", { name: "Add a rule" }).click();
+    await expect(page.getByRole("dialog", { name: "Watch by rule" })).toBeVisible();
+    await scan("rule");
     expect(problems).toEqual([]);
   });
 }

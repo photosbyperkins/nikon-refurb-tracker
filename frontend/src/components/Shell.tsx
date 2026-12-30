@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { formatNumber, formatRelativeTime, secondsUntil } from "../lib/format";
+import { formatNumber, formatRelativeTime, formatTime, secondsUntil } from "../lib/format";
 import { useNow } from "../state/hooks";
 import { PAGES, type Page } from "../state/route";
 import { chooseTheme, useTheme } from "../state/theme";
@@ -18,7 +18,7 @@ const PLACES: Record<Page, { label: string; icon: IconName }> = {
 };
 
 export function Shell({ page, children }: { page: Page; children: ReactNode }) {
-  const { status, watchlist, alerts } = useTracker();
+  const { status, watchlist, alerts, update } = useTracker();
   const counts: Partial<Record<Page, number | undefined>> = {
     deals: status?.in_stock_count,
     watchlist: watchlist?.items.length,
@@ -55,6 +55,11 @@ export function Shell({ page, children }: { page: Page; children: ReactNode }) {
           <div className="rail-foot-row">
             <span className="faint small rail-version">
               {status ? `Version ${status.version}` : ""}
+              {update && (
+                <a href={update.url} target="_blank" rel="noopener">
+                  Get version {update.version}
+                </a>
+              )}
             </span>
             <ThemeSwitch />
           </div>
@@ -103,6 +108,9 @@ function ScannerStatus() {
         <p className="faint small scanner-last">
           Last check: {formatRelativeTime(status.last_poll_at, now).toLowerCase()}
         </p>
+      )}
+      {status?.quiet_until && (
+        <p className="faint small scanner-last">Quiet until {formatTime(status.quiet_until)}</p>
       )}
     </div>
   );

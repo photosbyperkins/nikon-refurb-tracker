@@ -18,6 +18,8 @@ export interface DealFilters {
   lowestOnly: boolean;
   inStockOnly: boolean;
   promoOnly: boolean;
+  /** Leaves out items that cost the same or less brand-new today. */
+  cheaperThanNewOnly: boolean;
 }
 
 export const DEFAULT_FILTERS: DealFilters = {
@@ -29,6 +31,7 @@ export const DEFAULT_FILTERS: DealFilters = {
   lowestOnly: false,
   inStockOnly: true,
   promoOnly: false,
+  cheaperThanNewOnly: false,
 };
 
 export const SORT_OPTIONS: { value: SortKey; label: string }[] = [
@@ -47,6 +50,7 @@ export function toDealsQuery(filters: DealFilters): URLSearchParams {
     atl_only: String(filters.lowestOnly),
     in_stock_only: String(filters.inStockOnly),
     extra_sale_only: String(filters.promoOnly),
+    cheaper_than_new_only: String(filters.cheaperThanNewOnly),
     category: filters.category,
     mount: filters.mount,
     sort_by: filters.sort,
@@ -67,7 +71,8 @@ export function isDefaultFilters(filters: DealFilters): boolean {
     filters.hotOnly === DEFAULT_FILTERS.hotOnly &&
     filters.lowestOnly === DEFAULT_FILTERS.lowestOnly &&
     filters.inStockOnly === DEFAULT_FILTERS.inStockOnly &&
-    filters.promoOnly === DEFAULT_FILTERS.promoOnly
+    filters.promoOnly === DEFAULT_FILTERS.promoOnly &&
+    filters.cheaperThanNewOnly === DEFAULT_FILTERS.cheaperThanNewOnly
   );
 }
 

@@ -10,6 +10,7 @@ const defaults = {
   atl_only: "false",
   in_stock_only: "true",
   extra_sale_only: "false",
+  cheaper_than_new_only: "false",
   category: "ALL",
   mount: "ALL",
   sort_by: "discount_desc",
@@ -415,6 +416,7 @@ it("opens price history for the requested SKU and keeps slash out of the search 
     velocity: null,
     history: [],
     daily_history: [],
+    restocks: [],
   });
   await user.click(button("Price and stock history of Nikon Z 8"));
   expect(server.requests.at(-1)).toEqual({ method: "GET", path: "/api/history/1695B" });
@@ -424,4 +426,24 @@ it("opens price history for the requested SKU and keeps slash out of the search 
   expect(document.activeElement).not.toBe(search());
   await user.click(dialog.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("warns about items that cost less new today, and can hide them", async () => {
+  const { server, user } = await openDeals({
+    items: [
+      deal({
+        new_retail_dollars: 1749.95,
+        savings_vs_new_dollars: -50.05,
+        new_availability: "backorder",
+      }),
+    ],
+  });
+  const row = within(screen.getByRole("row", { name: /Nikon Z 8/ }));
+  expect(row.getByText("New costs $50.05 less")).toBeTruthy();
+  expect(row.getByText(/, on back order/)).toBeTruthy();
+  expect(row.getByRole("link", { name: "$1,749.95 today" }).getAttribute("href")).toBe(
+    "https://www.nikonusa.com/p/z-8/1695/overview",
+  );
+  await user.click(button("Cheaper than new"));
+  expectDeals(server, { cheaper_than_new_only: "true" });
 });

@@ -1,6 +1,14 @@
 import { onTestFinished, vi } from "vitest";
 import type { api } from "../api/client";
-import type { AlertEvent, Deal, TrackerSettings, TrackerStatus, WatchlistItem } from "../api/types";
+import type {
+  AlertEvent,
+  Deal,
+  Restock,
+  TrackerSettings,
+  TrackerStatus,
+  WatchlistItem,
+  WatchRuleItem,
+} from "../api/types";
 import type { TrackerEvent } from "../state/events";
 
 export const now = "2026-12-29T12:00:00Z";
@@ -22,6 +30,8 @@ export function deal(overrides: Partial<Deal> = {}): Deal {
     refurb_reg_cents: 180000,
     refurb_sale_cents: 180000,
     new_retail_cents: 400000,
+    new_availability: "in_stock",
+    new_price_checked_at: now,
     true_msrp_cents: 400000,
     msrp_source: "new_catalog",
     promo_message: "",
@@ -37,6 +47,7 @@ export function deal(overrides: Partial<Deal> = {}): Deal {
     msrp_dollars: 4000,
     new_retail_dollars: 4000,
     savings_vs_msrp_dollars: 2200,
+    savings_vs_new_dollars: 2200,
     pct_of_msrp: 45,
     discount_pct_vs_msrp: 55,
     discount_pct_vs_refurb_reg: 0,
@@ -69,6 +80,35 @@ export function watchItem(overrides: Partial<WatchlistItem> = {}): WatchlistItem
   };
 }
 
+export function watchRule(overrides: Partial<WatchRuleItem> = {}): WatchRuleItem {
+  return {
+    id: 1,
+    name: "",
+    search: "",
+    category: "NIKKOR Z Lenses & Teleconverters",
+    mount: "ALL",
+    max_price_dollars: 500,
+    min_discount_pct_msrp: null,
+    enabled: true,
+    created_at: now,
+    title: "NIKKOR Z Lenses & Teleconverters, up to $500",
+    matching_now: 3,
+    ...overrides,
+  };
+}
+
+export function restock(overrides: Partial<Restock> = {}): Restock {
+  return {
+    sku: "1695B",
+    name: "Nikon Z 8",
+    at: now,
+    sold_out_at: null,
+    hours_in_stock: null,
+    time_is_known: true,
+    ...overrides,
+  };
+}
+
 export function alertEvent(overrides: Partial<AlertEvent> = {}): AlertEvent {
   const item = deal();
   return {
@@ -87,6 +127,7 @@ export function alertEvent(overrides: Partial<AlertEvent> = {}): AlertEvent {
     previous_price_dollars: 2100,
     auto_open_browser: false,
     channels_sent: ["desktop"],
+    channels_waiting: [],
     triggered_at: now,
     ...overrides,
   };
@@ -98,6 +139,11 @@ export function settings(overrides: Partial<TrackerSettings> = {}): TrackerSetti
     global_discount_threshold_pct: 50,
     alert_cooldown_minutes: 15,
     alert_on_any_extra_refurb_sale: true,
+    alert_on_new_arrivals: true,
+    quiet_hours_enabled: false,
+    quiet_hours_start: "22:00",
+    quiet_hours_end: "07:00",
+    check_for_updates: true,
     desktop_notifications_enabled: true,
     desktop_sound_enabled: true,
     auto_open_browser_on_sub50: false,
@@ -120,6 +166,7 @@ export function settings(overrides: Partial<TrackerSettings> = {}): TrackerSetti
 export function status(overrides: Partial<TrackerStatus> = {}): TrackerStatus {
   return {
     version: "1.2.3",
+    quiet_until: null,
     is_running: true,
     is_paused: false,
     is_polling_now: false,
@@ -159,6 +206,15 @@ interface Routes {
   "GET /api/watchlist": Result<"watchlist">;
   "POST /api/watchlist": WatchlistItem;
   [route: `DELETE /api/watchlist/${string}`]: Result<"removeWatch">;
+  "GET /api/watch-rules": Result<"rules">;
+  "POST /api/watch-rules": Result<"addRule">;
+  [route: `PUT /api/watch-rules/${number}`]: Result<"changeRule">;
+  [route: `DELETE /api/watch-rules/${number}`]: Result<"removeRule">;
+  "GET /api/restocks": Result<"restocks">;
+  [route: `PUT /api/snoozes/${string}`]: Result<"snooze">;
+  [route: `DELETE /api/snoozes/${string}`]: Result<"endSnooze">;
+  "GET /api/this-computer": Result<"thisComputer">;
+  "PUT /api/autostart": Result<"setStartsAtLogin">;
   "GET /api/alerts": Result<"alerts">;
   "POST /api/test-alert": AlertEvent;
   "GET /api/settings": TrackerSettings;
@@ -206,7 +262,10 @@ export function fakeServer() {
   }
 
   reply("GET /api/status", status());
-  reply("GET /api/alerts", { items: [] });
+  reply("GET /api/alerts", { items: [], snoozes: [] });
+  reply("GET /api/watch-rules", { items: [] });
+  reply("GET /api/restocks", { items: [] });
+  reply("GET /api/this-computer", { starts_at_login: null, update: null });
   reply("GET /api/watchlist", { items: [], presets: [], preset_categories: [] });
 
   const fetch: typeof globalThis.fetch = async (input, init) => {

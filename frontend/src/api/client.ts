@@ -3,11 +3,14 @@ import type {
   AlertsResponse,
   DealsResponse,
   HistoryResponse,
+  Restock,
+  ThisComputer,
   TrackerSettings,
   TrackerStatus,
   VariantSnapshot,
   WatchlistItem,
   WatchlistResponse,
+  WatchRuleItem,
 } from "./types";
 
 /** A failed request, with a message fit to show. */
@@ -83,6 +86,16 @@ export interface WatchlistInput {
   enabled?: boolean;
 }
 
+export interface WatchRuleInput {
+  name: string;
+  search: string;
+  category: string;
+  mount: string;
+  max_price_dollars: number | null;
+  min_discount_pct_msrp: number | null;
+  enabled: boolean;
+}
+
 export interface CheckResult {
   updated_count: number;
   changed_skus: string[];
@@ -92,6 +105,7 @@ export interface CheckResult {
 export interface RestoreResult {
   settings_restored: number;
   watchlist_restored: number;
+  rules_restored: number;
   manual_msrps_restored: number;
 }
 
@@ -118,6 +132,16 @@ export const api = {
   saveWatch: (entry: WatchlistInput) => request<WatchlistItem>("/api/watchlist", "POST", entry),
   removeWatch: (id: string) => request<{ deleted: boolean }>(`/api/watchlist/${sku(id)}`, "DELETE"),
 
+  rules: () => request<{ items: WatchRuleItem[] }>("/api/watch-rules"),
+  addRule: (rule: WatchRuleInput) => request<WatchRuleItem>("/api/watch-rules", "POST", rule),
+  changeRule: (id: number, rule: WatchRuleInput) =>
+    request<WatchRuleItem>(`/api/watch-rules/${id}`, "PUT", rule),
+  removeRule: (id: number) => request<{ deleted: boolean }>(`/api/watch-rules/${id}`, "DELETE"),
+  restocks: () => request<{ items: Restock[] }>("/api/restocks"),
+
+  snooze: (id: string, days: number) =>
+    request<{ until: string }>(`/api/snoozes/${sku(id)}`, "PUT", { days }),
+  endSnooze: (id: string) => request<{ ended: boolean }>(`/api/snoozes/${sku(id)}`, "DELETE"),
   alerts: () => request<AlertsResponse>("/api/alerts"),
   /** With no channel, every enabled one. `settings` tests values that aren't saved yet. */
   testAlert: (channel?: Channel, settings?: TrackerSettings) =>
@@ -126,5 +150,8 @@ export const api = {
   settings: () => request<TrackerSettings>("/api/settings"),
   saveSettings: (settings: TrackerSettings) =>
     request<TrackerSettings>("/api/settings", "PUT", settings),
+  thisComputer: () => request<ThisComputer>("/api/this-computer"),
+  setStartsAtLogin: (enabled: boolean) =>
+    request<{ starts_at_login: boolean }>("/api/autostart", "PUT", { enabled }),
   restore: (backup: unknown) => request<RestoreResult>("/api/backup", "POST", backup),
 };

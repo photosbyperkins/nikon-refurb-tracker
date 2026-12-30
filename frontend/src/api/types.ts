@@ -1,15 +1,25 @@
 // Shapes of the API's responses. The models inside them are generated from the Python code.
-import type { AlertEvent, VariantSnapshot, WatchlistEntry } from "./generated/models";
+import type {
+  AlertEvent,
+  Restock,
+  VariantSnapshot,
+  WatchlistEntry,
+  WatchRule,
+} from "./generated/models";
 
 export type {
   AlertEvent,
+  Restock,
   TrackerSettings,
   VariantSnapshot,
   WatchlistEntry,
+  WatchRule,
 } from "./generated/models";
 
 export interface TrackerStatus {
   version: string;
+  /** When the current quiet hours end, or null outside them. */
+  quiet_until: string | null;
   is_running: boolean;
   is_paused: boolean;
   is_polling_now: boolean;
@@ -118,10 +128,31 @@ export interface HistoryResponse {
   sku: string;
   variant: VariantSnapshot | null;
   velocity: Velocity | null;
+  /** Newest first. */
+  restocks: Restock[];
   daily_history: DailyPoint[];
   history: HistoryPoint[];
 }
 
+export interface Snooze {
+  sku: string;
+  name: string;
+  until: string;
+}
+
 export interface AlertsResponse {
   items: AlertEvent[];
+  snoozes: Snooze[];
+}
+
+export interface WatchRuleItem extends WatchRule {
+  /** Items in stock that fit it right now. */
+  matching_now: number;
+}
+
+/** Facts about the computer the tracker runs on, which a backup leaves out. */
+export interface ThisComputer {
+  /** null when this tracker can’t start at login, as in Docker. */
+  starts_at_login: boolean | null;
+  update: { version: string; url: string } | null;
 }

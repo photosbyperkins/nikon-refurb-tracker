@@ -22,6 +22,8 @@
             "WATCHLIST_PRICE",
             "WATCHLIST_PRICE_DROP",
             "WATCHLIST_RESTOCK",
+            "RULE_MATCH",
+            "NEW_ARRIVAL",
             "TEST_ALERT"
           ],
           "title": "Event Type",
@@ -109,6 +111,14 @@
           "title": "Channels Sent",
           "type": "array"
         },
+        "channels_waiting": {
+          "description": "Channels that didn't get the alert yet and will be tried again",
+          "items": {
+            "type": "string"
+          },
+          "title": "Channels Waiting",
+          "type": "array"
+        },
         "triggered_at": {
           "title": "Triggered At",
           "type": "string"
@@ -130,9 +140,67 @@
         "previous_price_dollars",
         "auto_open_browser",
         "channels_sent",
+        "channels_waiting",
         "triggered_at"
       ],
       "title": "AlertEvent",
+      "type": "object"
+    },
+    "Restock": {
+      "description": "One time an item came back in stock.",
+      "properties": {
+        "sku": {
+          "title": "Sku",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "sold_out_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sold Out At"
+        },
+        "hours_in_stock": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "None while it's still in stock, or when either end wasn't seen",
+          "title": "Hours In Stock"
+        },
+        "time_is_known": {
+          "description": "False when it came back while the tracker was off",
+          "title": "Time Is Known",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sku",
+        "name",
+        "at",
+        "sold_out_at",
+        "hours_in_stock",
+        "time_is_known"
+      ],
+      "title": "Restock",
       "type": "object"
     },
     "TrackerSettings": {
@@ -159,12 +227,41 @@
           "title": "Alert On Any Extra Refurb Sale",
           "type": "boolean"
         },
+        "alert_on_new_arrivals": {
+          "default": true,
+          "description": "Alert when Nikon lists something refurbished for the first time",
+          "title": "Alert On New Arrivals",
+          "type": "boolean"
+        },
         "alert_cooldown_minutes": {
           "default": 360,
-          "description": "Minimum minutes before re-alerting on the exact same SKU at the same price",
+          "description": "Minutes before the same alert can repeat, if the item sold out or changed price in between. A deal that hasn't changed is never repeated.",
           "minimum": 1,
           "title": "Alert Cooldown Minutes",
           "type": "integer"
+        },
+        "quiet_hours_enabled": {
+          "default": false,
+          "title": "Quiet Hours Enabled",
+          "type": "boolean"
+        },
+        "quiet_hours_start": {
+          "default": "22:00",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "title": "Quiet Hours Start",
+          "type": "string"
+        },
+        "quiet_hours_end": {
+          "default": "07:00",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "title": "Quiet Hours End",
+          "type": "string"
+        },
+        "check_for_updates": {
+          "default": true,
+          "description": "Ask GitHub once a day whether a newer version is out",
+          "title": "Check For Updates",
+          "type": "boolean"
         },
         "desktop_notifications_enabled": {
           "default": true,
@@ -246,7 +343,12 @@
         "poll_interval_seconds",
         "global_discount_threshold_pct",
         "alert_on_any_extra_refurb_sale",
+        "alert_on_new_arrivals",
         "alert_cooldown_minutes",
+        "quiet_hours_enabled",
+        "quiet_hours_start",
+        "quiet_hours_end",
+        "check_for_updates",
         "desktop_notifications_enabled",
         "desktop_sound_enabled",
         "auto_open_browser_on_sub50",
@@ -346,6 +448,31 @@
           "default": null,
           "description": "Current brand-new retail price on NikonUSA in cents",
           "title": "New Retail Cents"
+        },
+        "new_availability": {
+          "default": "unknown",
+          "description": "Whether NikonUSA sells it brand-new right now",
+          "enum": [
+            "in_stock",
+            "backorder",
+            "unavailable",
+            "unknown"
+          ],
+          "title": "New Availability",
+          "type": "string"
+        },
+        "new_price_checked_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "When Nikon's page for the brand-new item was last read",
+          "title": "New Price Checked At"
         },
         "true_msrp_cents": {
           "anyOf": [
@@ -477,6 +604,19 @@
           "readOnly": true,
           "title": "Savings Vs Msrp Dollars"
         },
+        "savings_vs_new_dollars": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How much less this costs than buying it brand-new today. Zero or less when new is no dearer.\n\nNone when Nikon doesn't sell it new right now, or that price hasn't been read lately.",
+          "readOnly": true,
+          "title": "Savings Vs New Dollars"
+        },
         "pct_of_msrp": {
           "anyOf": [
             {
@@ -550,6 +690,8 @@
         "refurb_reg_cents",
         "refurb_sale_cents",
         "new_retail_cents",
+        "new_availability",
+        "new_price_checked_at",
         "true_msrp_cents",
         "msrp_source",
         "promo_message",
@@ -565,6 +707,7 @@
         "msrp_dollars",
         "new_retail_dollars",
         "savings_vs_msrp_dollars",
+        "savings_vs_new_dollars",
         "pct_of_msrp",
         "discount_pct_vs_msrp",
         "discount_pct_vs_refurb_reg",
@@ -574,6 +717,107 @@
         "mount_system"
       ],
       "title": "VariantSnapshot",
+      "type": "object"
+    },
+    "WatchRule": {
+      "description": "Watches every item that fits a description, such as any Z lens under $500.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "name": {
+          "default": "",
+          "description": "Shown in alerts; made up from the conditions if empty",
+          "maxLength": 80,
+          "title": "Name",
+          "type": "string"
+        },
+        "search": {
+          "default": "",
+          "description": "Words the item's name or SKU must contain",
+          "maxLength": 80,
+          "title": "Search",
+          "type": "string"
+        },
+        "category": {
+          "default": "ALL",
+          "description": "A catalog category, or ALL",
+          "title": "Category",
+          "type": "string"
+        },
+        "mount": {
+          "default": "ALL",
+          "description": "A mount system, or ALL",
+          "title": "Mount",
+          "type": "string"
+        },
+        "max_price_dollars": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Highest refurbished price",
+          "title": "Max Price Dollars"
+        },
+        "min_discount_pct_msrp": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 100,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Smallest % off MSRP",
+          "title": "Min Discount Pct Msrp"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "title": {
+          "description": "The rule's name, or its conditions in words.",
+          "readOnly": true,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "search",
+        "category",
+        "mount",
+        "max_price_dollars",
+        "min_discount_pct_msrp",
+        "enabled",
+        "created_at",
+        "title"
+      ],
+      "title": "WatchRule",
       "type": "object"
     },
     "WatchlistEntry": {

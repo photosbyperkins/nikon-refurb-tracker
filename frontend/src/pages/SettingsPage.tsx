@@ -24,20 +24,24 @@ const NUMBER_KEYS: NumberKey[] = [
 ];
 
 /** Number fields stay text while they are typed in, so they can be empty for a moment. */
-type Draft = Omit<TrackerSettings, NumberKey> & Record<NumberKey, string>;
+type Draft = Omit<TrackerSettings, NumberKey> &
+  Record<NumberKey, string> & {
+    /** Kept by the computer and not with the settings. null when it can’t be changed. */
+    startsAtLogin: boolean | null;
+  };
 
-function toDraft(settings: TrackerSettings): Draft {
+function toDraft(settings: TrackerSettings, startsAtLogin: boolean | null): Draft {
   const numbers = Object.fromEntries(NUMBER_KEYS.map((key) => [key, String(settings[key])]));
-  return { ...settings, ...(numbers as Record<NumberKey, string>) };
+  return { ...settings, ...(numbers as Record<NumberKey, string>), startsAtLogin };
 }
 
-function fromDraft(draft: Draft): TrackerSettings {
+function fromDraft({ startsAtLogin: _, ...draft }: Draft): TrackerSettings {
   const numbers = Object.fromEntries(NUMBER_KEYS.map((key) => [key, Number(draft[key])]));
   return { ...draft, ...(numbers as Record<NumberKey, number>) };
 }
 
 export function SettingsPage() {
-  const { refresh, refreshAlerts } = useTracker();
+  const { status, update, refresh, refreshAlerts } = useTracker();
   const { notify, notifyError } = useToasts();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -46,14 +50,16 @@ export function SettingsPage() {
   const [failed, setFailed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedDraft, setSavedDraft] = useState<Draft | null>(null);
+  const [startsAtLogin, setStartsAtLogin] = useState<boolean | null>(null);
   const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     let current = true;
-    api.settings().then(
-      (settings) => {
+    Promise.all([api.settings(), api.thisComputer()]).then(
+      ([settings, computer]) => {
         if (!current) return;
-        setDraft(toDraft(settings));
+        setStartsAtLogin(computer.starts_at_login);
+        setDraft(toDraft(settings, computer.starts_at_login));
         setLoadError(null);
       },
       (reason: unknown) => {
@@ -109,7 +115,13 @@ export function SettingsPage() {
     setFailed(null);
     setSavedDraft(null);
     try {
-      const stored = toDraft(await api.saveSettings(fromDraft(draft)));
+      const settings = await api.saveSettings(fromDraft(draft));
+      let atLogin = startsAtLogin;
+      if (draft.startsAtLogin !== null && draft.startsAtLogin !== startsAtLogin) {
+        atLogin = (await api.setStartsAtLogin(draft.startsAtLogin)).starts_at_login;
+        setStartsAtLogin(atLogin);
+      }
+      const stored = toDraft(settings, atLogin);
       // Anything typed while it was saving stays, and isn't saved yet.
       setDraft((current) => (current === draft ? stored : current));
       setSavedDraft(stored);
@@ -147,11 +159,12 @@ export function SettingsPage() {
     try {
       const result = await api.restore(backup);
       notify(
-        `Restored ${plural(result.watchlist_restored, "watchlist item")} and ` +
-          `${plural(result.manual_msrps_restored, "price")}` +
+        `Restored ${plural(result.watchlist_restored, "watchlist item")}` +
+          (result.rules_restored > 0 ? `, ${plural(result.rules_restored, "rule")}` : "") +
+          ` and ${plural(result.manual_msrps_restored, "price")}` +
           `${result.settings_restored ? ", and your settings" : ""}.`,
       );
-      setDraft(toDraft(await api.settings()));
+      setDraft(toDraft(await api.settings(), startsAtLogin));
       setErrors({});
       setFailed(null);
       await refresh();
@@ -193,7 +206,8 @@ export function SettingsPage() {
               {...text("global_discount_threshold_pct")}
             />
             <TextField
-              label="Minutes before the same alert repeats"
+              label="Minutes before the same alert can repeat"
+              hint="Only if the item sold out or changed price in between. A deal that hasn’t changed alerts once."
               type="number"
               min="1"
               required
@@ -204,6 +218,22 @@ export function SettingsPage() {
               hint="Alert when an item in stock drops by 5% or more."
               {...toggle("alert_on_any_extra_refurb_sale")}
             />
+            <Switch
+              label="New arrivals"
+              hint="Alert when Nikon lists something refurbished for the first time."
+              {...toggle("alert_on_new_arrivals")}
+            />
+          </Group>
+
+          <Group
+            title="Quiet hours"
+            detail="Alerts wait until they end. By then, only deals that still stand are sent."
+          >
+            <Switch label="Use quiet hours" {...toggle("quiet_hours_enabled")} />
+            <div className="form-pair">
+              <TextField label="From" type="time" required {...text("quiet_hours_start")} />
+              <TextField label="Until" type="time" required {...text("quiet_hours_end")} />
+            </div>
           </Group>
 
           <Group title="Desktop" test={<TestButton channel="desktop" onTest={test} />}>
@@ -274,9 +304,32 @@ export function SettingsPage() {
             />
           </Group>
 
+          <Group title="This tracker" detail={status ? `Version ${status.version}` : ""}>
+            {update && (
+              <p>
+                <a href={update.url} target="_blank" rel="noopener">
+                  Version {update.version} is out
+                </a>
+              </p>
+            )}
+            {draft.startsAtLogin !== null && (
+              <Switch
+                label="Start at login"
+                hint="Starts in the background when you log in to this computer."
+                checked={draft.startsAtLogin}
+                onChange={(event) => change({ startsAtLogin: event.target.checked })}
+              />
+            )}
+            <Switch
+              label="Look for updates"
+              hint="Asks GitHub once a day. It never installs anything."
+              {...toggle("check_for_updates")}
+            />
+          </Group>
+
           <Group
             title="Backup"
-            detail="One file with your settings, watchlist and corrected prices. It includes your tokens, so keep it private."
+            detail="One file with your settings, watchlist, rules and corrected prices. It includes your tokens, so keep it private."
           >
             <div className="tag-row">
               <LinkButton icon="save" href="/api/backup" download>

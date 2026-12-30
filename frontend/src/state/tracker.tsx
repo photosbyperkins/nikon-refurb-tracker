@@ -9,13 +9,20 @@ import {
   type ReactNode,
 } from "react";
 import { api, type WatchlistInput } from "../api/client";
-import type { AlertEvent, TrackerStatus, WatchlistResponse } from "../api/types";
+import type {
+  AlertEvent,
+  Snooze,
+  ThisComputer,
+  TrackerStatus,
+  WatchlistResponse,
+} from "../api/types";
 import { formatNumber, plural } from "../lib/format";
 import { listenForEvents, type TrackerEvent } from "./events";
 import { useToasts } from "./toasts";
 
 const FALLBACK_REFRESH_MS = 10_000;
 const HIGHLIGHT_MS = 8000;
+const UPDATE_LOOK_MS = 10 * 60_000;
 
 interface Tracker {
   status: TrackerStatus | null;
@@ -28,6 +35,9 @@ interface Tracker {
   watchlist: WatchlistResponse | null;
   watchedSkus: ReadonlySet<string>;
   alerts: AlertEvent[] | null;
+  snoozes: Snooze[];
+  /** A newer version of the tracker, once it’s known. */
+  update: ThisComputer["update"];
   checking: boolean;
 
   checkNow: () => Promise<void>;
@@ -57,6 +67,8 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   const [changedSkus, setChangedSkus] = useState<ReadonlySet<string>>(new Set());
   const [watchlist, setWatchlist] = useState<WatchlistResponse | null>(null);
   const [alerts, setAlerts] = useState<AlertEvent[] | null>(null);
+  const [snoozes, setSnoozes] = useState<Snooze[]>([]);
+  const [update, setUpdate] = useState<ThisComputer["update"]>(null);
   const [checking, setChecking] = useState(false);
 
   // A check started here reports its own result, so its event doesn't announce it again.
@@ -81,7 +93,11 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
 
   const refreshStatus = useCallback(async () => applyStatus(await api.status()), [applyStatus]);
   const refreshWatchlist = useCallback(async () => setWatchlist(await api.watchlist()), []);
-  const refreshAlerts = useCallback(async () => setAlerts((await api.alerts()).items), []);
+  const refreshAlerts = useCallback(async () => {
+    const response = await api.alerts();
+    setAlerts(response.items);
+    setSnoozes(response.snoozes);
+  }, []);
 
   const refresh = useCallback(async () => {
     await Promise.all([refreshStatus(), refreshWatchlist(), refreshAlerts()]);
@@ -97,6 +113,18 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(() => setChangedSkus(new Set()), HIGHLIGHT_MS);
     return () => window.clearTimeout(timer);
   }, [changedSkus]);
+
+  // The tracker looks for a newer version by itself, so asking it now and then is enough.
+  useEffect(() => {
+    const look = () =>
+      void api.thisComputer().then(
+        (computer) => setUpdate(computer.update),
+        () => undefined,
+      );
+    look();
+    const timer = window.setInterval(look, UPDATE_LOOK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // The first load, then live events, with a slow poll for when the stream is down.
   useEffect(() => {
@@ -124,9 +152,9 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
 
       highlight(event.changed_skus ?? []);
       quietly(refreshWatchlist());
+      quietly(refreshAlerts()); // A check can also deliver an earlier alert that hadn’t got through.
       const triggered = event.triggered_alerts?.length ?? 0;
       if (triggered > 0) {
-        quietly(refreshAlerts());
         const announced =
           checkingHere.current || event.status?.last_poll_at === announcedPoll.current;
         if (!announced) notify(plural(triggered, "new alert"));
@@ -214,6 +242,8 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     watchlist,
     watchedSkus,
     alerts,
+    snoozes,
+    update,
     checking,
     checkNow,
     setPaused,

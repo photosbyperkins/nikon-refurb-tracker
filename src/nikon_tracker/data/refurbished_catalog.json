@@ -3190,5 +3190,89 @@
     "discount_pct_vs_msrp": 24.0,
     "is_on_stock": false,
     "qty": 0
+  },
+  {
+    "sku": "16576B",
+    "product_key": "16576B",
+    "slug": "monarch-hg-10x30-refurbished",
+    "label": "MONARCH HG 10x30",
+    "category": "Sport Optics (Binoculars, Rangefinders, Fieldscopes)",
+    "refurb_dollars": 871.95,
+    "msrp_dollars": 1089.95,
+    "discount_pct_vs_msrp": 20.0,
+    "is_on_stock": false,
+    "qty": 0
+  },
+  {
+    "sku": "16641B",
+    "product_key": "16641B",
+    "slug": "aculon-a30-10x25-truetimber-kanati-refurbished",
+    "label": "ACULON A30 10x25 TrueTimber KANATI",
+    "category": "Sport Optics (Binoculars, Rangefinders, Fieldscopes)",
+    "refurb_dollars": 87.95,
+    "msrp_dollars": 109.95,
+    "discount_pct_vs_msrp": 20.0,
+    "is_on_stock": false,
+    "qty": 0
+  },
+  {
+    "sku": "16736B",
+    "product_key": "16736B",
+    "slug": "sportstar-zoom-8-24x25-black-refurbished",
+    "label": "Sportstar Zoom 8-24x25 Black",
+    "category": "Sport Optics (Binoculars, Rangefinders, Fieldscopes)",
+    "refurb_dollars": 143.95,
+    "msrp_dollars": 179.95,
+    "discount_pct_vs_msrp": 20.0,
+    "is_on_stock": false,
+    "qty": 0
+  },
+  {
+    "sku": "2201B",
+    "product_key": "2201B",
+    "slug": "af-s-nikkor-85mm-f18g-refurbished",
+    "label": "AF-S NIKKOR 85mm f/1.8G",
+    "category": "F-Mount DSLR Lenses (AF-S / AF-P / PC)",
+    "refurb_dollars": 399.95,
+    "msrp_dollars": 549.95,
+    "discount_pct_vs_msrp": 27.3,
+    "is_on_stock": false,
+    "qty": 0
+  },
+  {
+    "sku": "6980B",
+    "product_key": "6980B",
+    "slug": "sep-20-60-zoom-eyepiece-for-prostaff-refurbished",
+    "label": "SEP-20-60 Zoom Eyepiece for PROSTAFF",
+    "category": "Sport Optics (Binoculars, Rangefinders, Fieldscopes)",
+    "refurb_dollars": 127.95,
+    "msrp_dollars": 159.95,
+    "discount_pct_vs_msrp": 20.0,
+    "is_on_stock": false,
+    "qty": 0
+  },
+  {
+    "sku": "8252B",
+    "product_key": "8252B",
+    "slug": "aculon-a211-10-22x50-refurbished",
+    "label": "ACULON A211 10-22x50",
+    "category": "Sport Optics (Binoculars, Rangefinders, Fieldscopes)",
+    "refurb_dollars": 151.95,
+    "msrp_dollars": 189.95,
+    "discount_pct_vs_msrp": 20.0,
+    "is_on_stock": false,
+    "qty": 0
+  },
+  {
+    "sku": "8263B",
+    "product_key": "8263B",
+    "slug": "aculon-a30-10x25-black-refurbished",
+    "label": "ACULON A30 10x25 Black",
+    "category": "Sport Optics (Binoculars, Rangefinders, Fieldscopes)",
+    "refurb_dollars": 79.95,
+    "msrp_dollars": 99.95,
+    "discount_pct_vs_msrp": 20.0,
+    "is_on_stock": false,
+    "qty": 0
   }
 ]

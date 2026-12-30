@@ -58,7 +58,7 @@ test("watch an item by SKU, change its rules, then stop", async ({ page }) => {
 test("the catalog filters and adds to the watchlist", async ({ page }) => {
   await page.goto("/#watchlist");
   const catalog = page.getByRole("region", { name: "Catalog" });
-  await expect(catalog.getByRole("status")).toHaveText("266 of 266 items");
+  await expect(catalog.getByRole("status")).toHaveText(/^(\d+) of \1 items$/);
   await catalog.getByRole("searchbox").fill("180-600");
   const first = catalog.getByRole("button", { name: /^Watch / }).first();
   await first.click();

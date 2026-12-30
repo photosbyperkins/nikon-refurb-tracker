@@ -149,10 +149,10 @@ async def test_e2e_multi_poll_lifecycle_and_sse(tmp_path: Path, monkeypatch: pyt
 
     async def fake_fetch_watchlist(entries, catalog_skus):
         if poll_stage["step"] == 1:
-            return [v_lens_oos]
+            return [v_lens_oos], set()
         if poll_stage["step"] == 2:
             # Restocks at $1,999.95 (2 units)
-            return [v_lens_oos.model_copy(update={"is_on_stock": True, "available_quantity": 2})]
+            return [v_lens_oos.model_copy(update={"is_on_stock": True, "available_quantity": 2})], set()
         # Step 3: Drops price from $1,999.95 -> $1,799.95 (still above $1,500 target, so WATCHLIST_PRICE_DROP fires!)
         return [
             v_lens_oos.model_copy(
@@ -162,7 +162,7 @@ async def test_e2e_multi_poll_lifecycle_and_sse(tmp_path: Path, monkeypatch: pyt
                     "refurb_sale_cents": 179995,
                 }
             )
-        ]
+        ], set()
 
     monkeypatch.setattr(scraper, "fetch_refurbished_catalog", fake_fetch_catalog)
     monkeypatch.setattr(scraper, "fetch_watchlist_items", fake_fetch_watchlist)

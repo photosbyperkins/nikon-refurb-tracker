@@ -11,11 +11,19 @@ from typing import Any
 
 from nikon_tracker import __version__
 from nikon_tracker.database import TrackerDatabase
-from nikon_tracker.models import AlertEvent, VariantSnapshot
+from nikon_tracker.models import (
+    AlertEvent,
+    VariantSnapshot,
+    load_refurbished_catalog,
+    strip_refurb_sku,
+)
 from nikon_tracker.notifier import AlertDispatcher, evaluate_variant_alerts
 from nikon_tracker.scraper import NikonUSAClient
 
 logger = logging.getLogger(__name__)
+
+# Checks further apart than this, or than three of the usual waits, mean the tracker was off.
+LONGEST_USUAL_GAP = timedelta(minutes=15)
 
 
 class TrackerScheduler:
@@ -98,8 +106,10 @@ class TrackerScheduler:
             default=0.0,
         )
 
+        quiet_until = settings.quiet_until(datetime.now().astimezone())
         return {
             "version": __version__,
+            "quiet_until": quiet_until.isoformat() if quiet_until else None,
             "is_running": self.is_running,
             "is_paused": self.is_paused,
             "is_polling_now": self.is_polling_now,
@@ -140,22 +150,34 @@ class TrackerScheduler:
                 settings = self.db.get_settings()
                 watchlist = self.db.get_watchlist()
                 watchlist_by_sku = {w.sku.upper(): w for w in watchlist}
+                rules = [rule for rule in self.db.get_watch_rules() if rule.enabled]
+                snoozed = self.db.get_snoozes()
 
                 # 1. Fetch main in-stock refurbished catalog
                 catalog_snaps = await self.scraper.fetch_refurbished_catalog()
                 catalog_skus = {s.sku.upper() for s in catalog_snaps}
 
                 # 2. Fetch any out-of-stock / direct watchlisted product pages concurrently
-                watchlist_snaps = await self.scraper.fetch_watchlist_items(
+                watchlist_snaps, unread_skus = await self.scraper.fetch_watchlist_items(
                     watchlist, catalog_skus
                 )
 
-                all_snaps = catalog_snaps + watchlist_snaps
+                # A watched page can also show variants that the list already had.
+                all_snaps = catalog_snaps + [
+                    snap for snap in watchlist_snaps if snap.sku.upper() not in catalog_skus
+                ]
                 seen_skus = {s.sku for s in all_snaps}
 
-                # 3. Batch upsert into SQLite inside a single transaction and evaluate alert rules
+                # 3. Batch upsert into SQLite inside a single transaction
+                known_items = self._known_items()
                 upserted_pairs = self.db.upsert_variants_batch(all_snaps)
+
+                # 4. What's gone from the list has sold out, unless its own page just couldn't be read
+                self.db.mark_missing_catalog_items_out_of_stock(seen_skus | unread_skus)
+
+                # 5. Find what's new
                 pending_alerts: list[AlertEvent] = []
+                has_channels = bool(self.dispatcher.targets(settings))
                 for prev, curr in upserted_pairs:
                     updated_snapshots.append(curr)
                     if prev is not None and (
@@ -171,21 +193,29 @@ class TrackerScheduler:
                         settings=settings,
                         watchlist_by_sku=watchlist_by_sku,
                         db=self.db,
+                        rules=rules,
+                        is_new_arrival=known_items is not None and curr.new_sku not in known_items,
+                        has_channels=has_channels,
                     )
+                    if curr.sku in snoozed:
+                        continue
                     for idx, ev in enumerate(events):
                         if idx > 0:
                             ev.auto_open_browser = False
                         pending_alerts.append(ev)
 
+                # 6. Try again to deliver earlier alerts that still hold, then send the new ones
+                await self.dispatcher.send_waiting(settings, news=pending_alerts)
                 if pending_alerts:
                     triggered_alerts = await self.dispatcher.dispatch_batch(
                         pending_alerts, settings
                     )
 
-                # 4. Mark disappeared items as out of stock
-                self.db.mark_missing_catalog_items_out_of_stock(seen_skus)
-
-                self.last_poll_at = datetime.now(timezone.utc).isoformat()
+                now = datetime.now(timezone.utc)
+                self.db.record_check(
+                    now, longest_gap=max(LONGEST_USUAL_GAP, 3 * timedelta(seconds=settings.poll_interval_seconds))
+                )
+                self.last_poll_at = now.isoformat()
                 self.last_poll_duration_ms = int((time.perf_counter() - t0) * 1000)
                 self.last_error = None
                 self.total_polls += 1
@@ -209,6 +239,13 @@ class TrackerScheduler:
                         **done_status,
                     },
                 )
+
+    def _known_items(self) -> set[str] | None:
+        """New SKUs of everything seen or listed before. None at the very first check, when all is new."""
+        if not self.db.has_checked_before():
+            return None
+        listed = {strip_refurb_sku(str(item["sku"])) for item in load_refurbished_catalog()}
+        return listed | {v.new_sku for v in self.db.get_all_variants()}
 
     def start(self) -> None:
         """Start the background polling loop task inside the running asyncio event loop."""

@@ -1,0 +1,17 @@
+# docker compose up -d
+# Put the password in a file named .env beside this one: NIKON_TRACKER_PASSWORD=something long
+services:
+  tracker:
+    build: .
+    ports:
+      - "8470:8470"
+    environment:
+      NIKON_TRACKER_PASSWORD: ${NIKON_TRACKER_PASSWORD:?Put NIKON_TRACKER_PASSWORD in the .env file}
+      # The time zone for quiet hours, such as America/Los_Angeles.
+      TZ: ${TZ:-America/New_York}
+    volumes:
+      - tracker-data:/data
+    restart: unless-stopped
+
+volumes:
+  tracker-data:

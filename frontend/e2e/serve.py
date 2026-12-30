@@ -14,12 +14,14 @@ import uvicorn
 from fastapi import FastAPI
 from pydantic import BaseModel
 
+from nikon_tracker.autostart import Autostart
 from nikon_tracker.database import TrackerDatabase
 from nikon_tracker.models import (
     AlertEvent,
     TrackerSettings,
     VariantSnapshot,
     WatchlistEntry,
+    WatchRule,
     load_refurbished_catalog,
 )
 from nikon_tracker.notifier import AlertDispatcher
@@ -29,6 +31,21 @@ from nikon_tracker.web.app import create_app
 
 
 def _make_seeded_variants() -> list[VariantSnapshot]:
+    items = _make_items()
+    # Nikon's price today for the brand-new version of some of them.
+    for sku, cents, availability in (
+        ("1663B", 189995, "in_stock"),
+        ("1695B", 339995, "in_stock"),
+        ("1585B", 174995, "backorder"),
+    ):
+        item = next(v for v in items if v.sku == sku)
+        item.new_retail_cents = cents
+        item.new_availability = availability
+        item.new_price_checked_at = datetime.now(timezone.utc).isoformat()
+    return items
+
+
+def _make_items() -> list[VariantSnapshot]:
     return [
         VariantSnapshot(
             sku="1663B",
@@ -231,7 +248,7 @@ class StubScraper(NikonUSAClient):
 
     async def fetch_watchlist_items(
         self, watchlist: list[WatchlistEntry], catalog_skus: set[str]
-    ) -> list[VariantSnapshot]:
+    ) -> tuple[list[VariantSnapshot], set[str]]:
         self._check_fail()
         known = {v.sku.upper(): v for v in self._seeded + self._discovered}
         results: list[VariantSnapshot] = []
@@ -241,7 +258,7 @@ class StubScraper(NikonUSAClient):
                 continue
             if sku in known:
                 results.append(known[sku].model_copy(deep=True))
-        return results
+        return results, set()
 
     async def fetch_product_by_url_or_slug(
         self, slug: str, product_key: str
@@ -346,6 +363,9 @@ def seed_database(
         conn.execute("DELETE FROM watchlist")
         conn.execute("DELETE FROM alerts_log")
         conn.execute("DELETE FROM settings")
+        conn.execute("DELETE FROM watch_rules")
+        conn.execute("DELETE FROM snoozes")
+        conn.execute("DELETE FROM check_gaps")
     db._invalidate_cache()
 
     db.save_settings(TrackerSettings())
@@ -418,6 +438,11 @@ def seed_database(
         )
     )
 
+    db.save_watch_rule(
+        WatchRule(category="NIKKOR Z Lenses & Teleconverters", max_price_dollars=500)
+    )
+    _seed_restocks(db, now)
+
     db.log_alert(
         AlertEvent(
             event_type="SUB_50_MSRP",
@@ -466,6 +491,50 @@ def seed_database(
     scheduler.next_poll_at = None
 
 
+def _seed_restocks(db: TrackerDatabase, now: datetime) -> None:
+    """Twelve restocks of two items that sold out, all around 10 AM and mostly on Tuesdays."""
+    ten = now.astimezone().replace(hour=10, minute=20, second=0, microsecond=0)
+    last_tuesday = ten - timedelta(days=(ten.weekday() - 1) % 7 or 7)
+    rows: list[tuple[str, int, datetime]] = []
+    for week in range(6):
+        day = last_tuesday - timedelta(weeks=week)
+        for sku, back, hours in (
+            ("1761Q", day, 5),
+            ("20082B", day - timedelta(days=5 if week % 2 else 0), 30),
+        ):
+            rows.append((sku, 0, back - timedelta(hours=2)))
+            rows.append((sku, 1, back))
+            rows.append((sku, 0, back + timedelta(hours=hours)))
+    with db._connect() as conn:
+        for sku in ("1761Q", "20082B"):
+            conn.execute("DELETE FROM price_stock_history WHERE sku = ?", (sku,))
+        conn.executemany(
+            """
+            INSERT INTO price_stock_history
+            (sku, refurb_sale_cents, refurb_reg_cents, true_msrp_cents, is_on_stock, available_quantity, recorded_at)
+            VALUES (?, 149995, 149995, 199995, ?, ?, ?)
+            """,
+            [
+                (sku, stock, 3 * stock, at.astimezone(timezone.utc).isoformat())
+                for sku, stock, at in rows
+            ],
+        )
+
+
+class StubAutostart(Autostart):
+    """Remembers the choice instead of changing the computer."""
+
+    def __init__(self) -> None:
+        super().__init__(["tracker"])
+        self.on = False
+
+    def is_on(self) -> bool:
+        return self.on
+
+    def set(self, on: bool) -> None:
+        self.on = on
+
+
 class FailRequest(BaseModel):
     fail: bool = True
 
@@ -478,10 +547,14 @@ def build_app(db_path: Path) -> FastAPI:
     scheduler = TrackerScheduler(db=db, scraper=scraper, dispatcher=dispatcher)
     seed_database(db, scheduler, scraper, dispatcher)
 
-    app = create_app(db=db, scheduler=scheduler, start_background_poller=False)
+    autostart = StubAutostart()
+    app = create_app(
+        db=db, scheduler=scheduler, start_background_poller=False, autostart=autostart
+    )
 
     @app.post("/__test__/reset")
     async def test_reset() -> dict[str, object]:
+        autostart.on = False
         seed_database(db, scheduler, scraper, dispatcher)
         status = scheduler.get_status()
         scheduler.broadcast_event("status_updated", status)

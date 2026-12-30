@@ -6,7 +6,14 @@
 export interface AlertEvent {
   id: number | null;
   event_type:
-    "SUB_50_MSRP" | "FLASH_SALE_DROP" | "WATCHLIST_PRICE" | "WATCHLIST_PRICE_DROP" | "WATCHLIST_RESTOCK" | "TEST_ALERT";
+    | "SUB_50_MSRP"
+    | "FLASH_SALE_DROP"
+    | "WATCHLIST_PRICE"
+    | "WATCHLIST_PRICE_DROP"
+    | "WATCHLIST_RESTOCK"
+    | "RULE_MATCH"
+    | "NEW_ARRIVAL"
+    | "TEST_ALERT";
   sku: string;
   name: string;
   title: string;
@@ -20,7 +27,29 @@ export interface AlertEvent {
   previous_price_dollars: number | null;
   auto_open_browser: boolean;
   channels_sent: string[];
+  /**
+   * Channels that didn't get the alert yet and will be tried again
+   */
+  channels_waiting: string[];
   triggered_at: string;
+}
+
+/**
+ * One time an item came back in stock.
+ */
+export interface Restock {
+  sku: string;
+  name: string;
+  at: string;
+  sold_out_at: string | null;
+  /**
+   * None while it's still in stock, or when either end wasn't seen
+   */
+  hours_in_stock: number | null;
+  /**
+   * False when it came back while the tracker was off
+   */
+  time_is_known: boolean;
 }
 
 /**
@@ -37,9 +66,20 @@ export interface TrackerSettings {
    */
   alert_on_any_extra_refurb_sale: boolean;
   /**
-   * Minimum minutes before re-alerting on the exact same SKU at the same price
+   * Alert when Nikon lists something refurbished for the first time
+   */
+  alert_on_new_arrivals: boolean;
+  /**
+   * Minutes before the same alert can repeat, if the item sold out or changed price in between. A deal that hasn't changed is never repeated.
    */
   alert_cooldown_minutes: number;
+  quiet_hours_enabled: boolean;
+  quiet_hours_start: string;
+  quiet_hours_end: string;
+  /**
+   * Ask GitHub once a day whether a newer version is out
+   */
+  check_for_updates: boolean;
   desktop_notifications_enabled: boolean;
   desktop_sound_enabled: boolean;
   auto_open_browser_on_sub50: boolean;
@@ -86,6 +126,14 @@ export interface VariantSnapshot {
    */
   new_retail_cents: number | null;
   /**
+   * Whether NikonUSA sells it brand-new right now
+   */
+  new_availability: "in_stock" | "backorder" | "unavailable" | "unknown";
+  /**
+   * When Nikon's page for the brand-new item was last read
+   */
+  new_price_checked_at: string | null;
+  /**
    * Official brand-new MSRP in cents
    */
   true_msrp_cents: number | null;
@@ -103,6 +151,12 @@ export interface VariantSnapshot {
   msrp_dollars: number | null;
   new_retail_dollars: number | null;
   savings_vs_msrp_dollars: number | null;
+  /**
+   * How much less this costs than buying it brand-new today. Zero or less when new is no dearer.
+   *
+   * None when Nikon doesn't sell it new right now, or that price hasn't been read lately.
+   */
+  savings_vs_new_dollars: number | null;
   /**
    * Current refurbished price as a percentage of official New MSRP (e.g., 46.8 means 46.8% of MSRP).
    */
@@ -131,6 +185,43 @@ export interface VariantSnapshot {
    * Mount & sensor system classification (Z-Mount FX, Z-Mount DX, F-Mount, Optics & Accessories).
    */
   mount_system: string;
+}
+
+/**
+ * Watches every item that fits a description, such as any Z lens under $500.
+ */
+export interface WatchRule {
+  id: number | null;
+  /**
+   * Shown in alerts; made up from the conditions if empty
+   */
+  name: string;
+  /**
+   * Words the item's name or SKU must contain
+   */
+  search: string;
+  /**
+   * A catalog category, or ALL
+   */
+  category: string;
+  /**
+   * A mount system, or ALL
+   */
+  mount: string;
+  /**
+   * Highest refurbished price
+   */
+  max_price_dollars: number | null;
+  /**
+   * Smallest % off MSRP
+   */
+  min_discount_pct_msrp: number | null;
+  enabled: boolean;
+  created_at: string;
+  /**
+   * The rule's name, or its conditions in words.
+   */
+  title: string;
 }
 
 /**

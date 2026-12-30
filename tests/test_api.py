@@ -135,7 +135,7 @@ def test_api_endpoints(tmp_path: Path) -> None:
     assert set_res.status_code == 200
     assert set_res.json()["poll_interval_seconds"] == 30
 
-    # 6. Full 266-item out-of-stock & refurbished catalog presets + seeding
+    # 6. Full out-of-stock & refurbished catalog presets + seeding
     wl_res = client.get("/api/watchlist")
     assert wl_res.status_code == 200
     wl_data = wl_res.json()

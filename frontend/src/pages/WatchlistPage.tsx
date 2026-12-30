@@ -6,6 +6,8 @@ import { Button, IconButton } from "../components/Button";
 import { SearchField, SelectField } from "../components/fields";
 import { HistoryDialog } from "../components/HistoryDialog";
 import { ProductCell } from "../components/ProductCell";
+import { RestockTimes } from "../components/RestockGrid";
+import { RuleList } from "../components/RuleList";
 import { ScannerControls } from "../components/Shell";
 import { WatchDialog } from "../components/WatchDialog";
 import {
@@ -101,6 +103,16 @@ export function WatchlistPage() {
             ))}
           </Table>
         )}
+      </section>
+
+      <RuleList />
+
+      <section className="stack" aria-labelledby="restocks">
+        <div>
+          <h2 id="restocks">When items come back</h2>
+          <p className="soft small">Restocks the tracker has seen, in your time zone</p>
+        </div>
+        <RestockTimes />
       </section>
 
       {watchlist && (

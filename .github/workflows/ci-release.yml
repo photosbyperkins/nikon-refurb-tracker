@@ -106,9 +106,52 @@ jobs:
           path: frontend/playwright-report
           if-no-files-found: ignore
 
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build --tag tracker .
+
+      - name: Check that it refuses to start without a password
+        run: |
+          if docker run --rm tracker; then
+            echo "::error::The tracker started on the network without a password."
+            exit 1
+          fi
+
+      - name: Start it with Compose
+        run: |
+          echo "NIKON_TRACKER_PASSWORD=check this" > .env
+          docker compose up --detach --wait --wait-timeout 90
+
+      - name: Check that it is healthy, locked, and opens with the password
+        run: |
+          status() { curl --silent --output /dev/null --write-out '%{http_code}' "$@"; }
+          url=http://127.0.0.1:8470
+          test "$(status $url/healthz)" = 200
+          test "$(status $url/)" = 401
+          test "$(status --user 'me:wrong' $url/)" = 401
+          test "$(status --user 'me:check this' $url/)" = 200
+          test "$(status --user 'me:check this' $url/static/assets/app.js)" = 200
+
+      - name: Check that its data outlives the container
+        run: |
+          rules=http://127.0.0.1:8470/api/watch-rules
+          curl --fail --silent --show-error --user 'me:check this' --json '{"search": "kept"}' $rules
+          docker compose up --detach --wait --wait-timeout 90 --force-recreate
+          curl --fail --silent --show-error --user 'me:check this' $rules | grep '"search":"kept"'
+
+      - name: Show what it printed
+        if: failure()
+        run: docker compose logs
+
   package:
     name: Build Standalone App (${{ matrix.os }})
-    needs: [test, frontend]
+    needs: [test, frontend, docker]
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     strategy:
@@ -174,5 +217,5 @@ jobs:
             ### 📥 Zero-Install Downloads (Windows & macOS)
             - **Windows (10/11):** Download **`NikonRefurbTracker-Windows.exe`** and double-click to launch. It starts in your Windows system tray (`N` icon) and opens the dashboard at `http://127.0.0.1:8470`.
               - *Note: Because this is a free open-source build without a paid Microsoft certificate, click **More info &rarr; Run anyway** if Windows SmartScreen prompts on first launch.*
-            - **macOS (Apple Silicon & Intel):** Download **`NikonRefurbTracker-macOS.zip`**, double-click to unzip **`NikonRefurbTracker.app`**, and move it to Applications.
+            - **macOS (Apple Silicon only):** Download **`NikonRefurbTracker-macOS.zip`**, double-click to unzip **`NikonRefurbTracker.app`**, and move it to Applications. The app doesn't run on an Intel Mac: [run it from Python](https://github.com/photosbyperkins/nikon-refurb-tracker#option-b-run-from-python-source) there.
               - *Note: On first launch, **Right-click (or Ctrl+click) `NikonRefurbTracker.app` &rarr; Open** (or run `xattr -cr NikonRefurbTracker.app` in Terminal) to bypass macOS Gatekeeper for unsigned open-source apps.*

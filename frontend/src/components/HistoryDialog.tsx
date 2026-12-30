@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react";
 import { api, messageOf } from "../api/client";
-import type { DailyPoint, HistoryPoint, HistoryResponse } from "../api/types";
-import { formatDateTime, formatDay, formatMoney, formatPercent, plural } from "../lib/format";
+import type { DailyPoint, HistoryPoint, HistoryResponse, Restock } from "../api/types";
+import {
+  formatDateTime,
+  formatDay,
+  formatHours,
+  formatMoney,
+  formatPercent,
+  plural,
+} from "../lib/format";
+import { findPattern } from "../lib/restocks";
 import { describeSellout, describeStock, describeVelocity } from "../lib/stock";
 import { EmptyState, LoadError, Tag } from "./bits";
 import { Dialog } from "./Dialog";
@@ -9,7 +17,7 @@ import { Segments } from "./fields";
 import { HistoryChart } from "./HistoryChart";
 import { Cell, Column, Row, Table } from "./Table";
 
-type View = "daily" | "checks";
+type View = "daily" | "checks" | "restocks";
 
 export function HistoryDialog({ sku, onClose }: { sku: string; onClose: () => void }) {
   const [history, setHistory] = useState<HistoryResponse | null>(null);
@@ -69,25 +77,31 @@ export function HistoryDialog({ sku, onClose }: { sku: string; onClose: () => vo
                   options={[
                     { value: "daily", label: "By day" },
                     { value: "checks", label: "Every change" },
+                    { value: "restocks", label: "Restocks" },
                   ]}
                 />
-                <span className="faint small">
-                  {view === "daily"
-                    ? `${plural(history.daily_history.length, "day")}, in UTC`
-                    : plural(history.history.length, "entry", "entries")}
-                </span>
+                <span className="faint small">{countOf(view, history)}</span>
               </div>
-              {view === "daily" ? (
-                <DailyTable days={history.daily_history} />
-              ) : (
-                <ChecksTable points={history.history} />
-              )}
+              {view === "daily" && <DailyTable days={history.daily_history} />}
+              {view === "checks" && <ChecksTable points={history.history} />}
+              {view === "restocks" && <RestocksTable restocks={history.restocks} />}
             </>
           )}
         </>
       )}
     </Dialog>
   );
+}
+
+function countOf(view: View, history: HistoryResponse): string {
+  switch (view) {
+    case "daily":
+      return `${plural(history.daily_history.length, "day")}, in UTC`;
+    case "checks":
+      return plural(history.history.length, "entry", "entries");
+    case "restocks":
+      return `${plural(history.restocks.length, "restock")} in 90 days`;
+  }
 }
 
 function Facts({ history }: { history: HistoryResponse }) {
@@ -109,6 +123,10 @@ function Facts({ history }: { history: HistoryResponse }) {
     ["Last 24 hours", describeVelocity(velocity) ?? "No sales"],
     ["Outlook", describeSellout(velocity, item.is_on_stock)?.text ?? stock.text],
   ];
+  const { typicalHours } = findPattern(history.restocks);
+  if (typicalHours !== null) {
+    facts.push(["Restocks usually last", formatHours(typicalHours)]);
+  }
   return (
     <dl className="facts">
       {facts.map(([label, value]) => (
@@ -179,6 +197,49 @@ function Movement({ day }: { day: DailyPoint }) {
       {day.units_sold_est > 0 && <Tag>{day.units_sold_est} sold</Tag>}
       {day.units_restocked > 0 && <Tag tone="ok">{day.units_restocked} restocked</Tag>}
     </span>
+  );
+}
+
+function RestocksTable({ restocks }: { restocks: Restock[] }) {
+  if (restocks.length === 0) {
+    return (
+      <EmptyState title="No restocks seen">
+        It hasn’t sold out and come back while the tracker was running.
+      </EmptyState>
+    );
+  }
+  return (
+    <Table
+      fits="narrow"
+      head={
+        <>
+          <Column>Back in stock</Column>
+          <Column>Sold out</Column>
+          <Column>Lasted</Column>
+        </>
+      }
+    >
+      {restocks.map((restock) => (
+        <Row key={restock.at}>
+          <Cell className="figures">
+            {formatDateTime(restock.at)}
+            {!restock.time_is_known && (
+              <p className="faint small">Or earlier: the tracker was off</p>
+            )}
+          </Cell>
+          <Cell label="Sold out" className="figures">
+            {restock.sold_out_at ? formatDateTime(restock.sold_out_at) : "Still in stock"}
+          </Cell>
+          <Cell label="Lasted">
+            {restock.hours_in_stock !== null ? (
+              formatHours(restock.hours_in_stock)
+            ) : (
+              <span className="faint">{restock.sold_out_at ? "Unknown" : "—"}</span>
+            )}
+          </Cell>
+        </Row>
+      ))}
+    </Table>
   );
 }
 

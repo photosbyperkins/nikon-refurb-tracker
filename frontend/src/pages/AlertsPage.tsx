@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { api, messageOf } from "../api/client";
-import type { AlertEvent } from "../api/types";
+import type { AlertEvent, Snooze } from "../api/types";
 import { EmptyState, LoadError, PageHeader, Tag } from "../components/bits";
-import { Button, LinkButton } from "../components/Button";
+import { Button, IconButton, LinkButton } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { ProductCell } from "../components/ProductCell";
 import { ScannerControls } from "../components/Shell";
+import { SnoozeDialog } from "../components/SnoozeDialog";
 import { channelName } from "../lib/channels";
-import { formatDateTime, formatMoney, formatPercent } from "../lib/format";
+import { formatDate, formatDateTime, formatMoney, formatPercent } from "../lib/format";
 import { useToasts } from "../state/toasts";
 import { useTracker } from "../state/tracker";
 import { ActionsColumn, Cell, Column, Row, Table } from "../components/Table";
@@ -18,15 +19,32 @@ const REASONS: Record<AlertEvent["event_type"], string> = {
   WATCHLIST_PRICE: "Your price",
   WATCHLIST_PRICE_DROP: "Price drop",
   WATCHLIST_RESTOCK: "Back in stock",
+  RULE_MATCH: "Your rule",
+  NEW_ARRIVAL: "New arrival",
   TEST_ALERT: "Test",
 };
 
+/** Where an alert went, and which channels haven’t taken it yet. */
+function SentTo({ alert }: { alert: AlertEvent }) {
+  const sent = alert.channels_sent.map(channelName).join(", ");
+  const waiting = alert.channels_waiting.map(channelName).join(", ");
+  return (
+    <>
+      {sent}
+      {waiting && <p className="faint small">Not sent yet: {waiting}</p>}
+      {!sent && !waiting && <span className="faint">Only this list</span>}
+    </>
+  );
+}
+
 export function AlertsPage() {
-  const { alerts, refreshAlerts } = useTracker();
+  const { alerts, snoozes, refreshAlerts } = useTracker();
   const { notify, notifyError } = useToasts();
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [snoozing, setSnoozing] = useState<AlertEvent | null>(null);
+  const snoozedSkus = new Set(snoozes.map((snooze) => snooze.sku));
 
   const load = async () => {
     setRefreshing(true);
@@ -65,6 +83,7 @@ export function AlertsPage() {
       <PageHeader title="Alerts" detail="What the tracker told you about, newest first">
         <ScannerControls />
       </PageHeader>
+      {snoozes.length > 0 && <SnoozedItems snoozes={snoozes} />}
       <section className="stack" aria-label="Alert history">
         <div className="results-bar">
           <span className="spacer" />
@@ -119,16 +138,19 @@ export function AlertsPage() {
                   )}
                 </Cell>
                 <Cell label="Sent to">
-                  {alert.channels_sent.length > 0 ? (
-                    alert.channels_sent.map(channelName).join(", ")
-                  ) : (
-                    <span className="faint">Only this list</span>
-                  )}
+                  <SentTo alert={alert} />
                 </Cell>
                 <Cell label="When" className="figures">
                   {formatDateTime(alert.triggered_at)}
                 </Cell>
                 <Cell className="row-actions">
+                  {!snoozedSkus.has(alert.sku) && (
+                    <IconButton
+                      label={`Snooze alerts about ${alert.name}`}
+                      icon="snooze"
+                      onClick={() => setSnoozing(alert)}
+                    />
+                  )}
                   <LinkButton
                     compact
                     href={alert.product_url}
@@ -145,6 +167,51 @@ export function AlertsPage() {
           </Table>
         )}
       </section>
+      {snoozing && <SnoozeDialog item={snoozing} onClose={() => setSnoozing(null)} />}
     </>
+  );
+}
+
+function SnoozedItems({ snoozes }: { snoozes: Snooze[] }) {
+  const { refreshAlerts } = useTracker();
+  const { notify, notifyError } = useToasts();
+  const [ending, setEnding] = useState<string | null>(null);
+
+  const end = async (snooze: Snooze) => {
+    setEnding(snooze.sku);
+    try {
+      await api.endSnooze(snooze.sku);
+      await refreshAlerts();
+      notify(`Alerts about ${snooze.name} are back on.`);
+      document.getElementById("main")?.focus(); // The button that had the focus is gone.
+    } catch (reason) {
+      notifyError(reason);
+    } finally {
+      setEnding(null);
+    }
+  };
+
+  return (
+    <section className="stack" aria-labelledby="snoozed">
+      <h2 id="snoozed">Snoozed</h2>
+      <ul className="panel plain-list">
+        {snoozes.map((snooze) => (
+          <li key={snooze.sku} className="results-bar">
+            <span>
+              {snooze.name} <span className="faint small">until {formatDate(snooze.until)}</span>
+            </span>
+            <span className="spacer" />
+            <Button
+              compact
+              busy={ending === snooze.sku}
+              aria-label={`End the snooze of ${snooze.name}`}
+              onClick={() => void end(snooze)}
+            >
+              End now
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

@@ -16,6 +16,7 @@ dist/
 
 # Local tracker runtime data & logs
 /data/
+.env
 *.db
 *.db-journal
 *.db-wal

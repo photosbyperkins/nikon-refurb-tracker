@@ -16,8 +16,9 @@ function ratio(a: RGB, b: RGB) {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
-function tint([r, g, b]: RGB, [pr, pg, pb]: RGB): RGB {
-  return [0.14 * r + 0.86 * pr, 0.14 * g + 0.86 * pg, 0.14 * b + 0.86 * pb];
+function tint([r, g, b]: RGB, [pr, pg, pb]: RGB, share = 0.14): RGB {
+  const rest = 1 - share;
+  return [share * r + rest * pr, share * g + rest * pg, share * b + rest * pb];
 }
 
 const surfaces = ["page", "panel", "raised"];
@@ -59,6 +60,10 @@ describe.each(["dark", "light"])("%s theme", (theme) => {
       const ink = color(name);
       expect(ratio(ink, tint(ink, color("panel"))), `--${name} tag`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+  it("keeps the numbers on the restock grid legible at its strongest tint", () => {
+    const strongest = tint(color("chart-stock"), color("raised"), 0.55);
+    expect(ratio(color("ink"), strongest)).toBeGreaterThanOrEqual(4.5);
   });
   it("keeps both chart series visible", () => check(["chart-price", "chart-stock"], ["panel"], 3));
 });

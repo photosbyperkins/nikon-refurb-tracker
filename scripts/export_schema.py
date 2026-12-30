@@ -17,9 +17,11 @@ from nikon_tracker.models import (
     CATALOG_CATEGORIES,
     MOUNT_SYSTEMS,
     AlertEvent,
+    Restock,
     TrackerSettings,
     VariantSnapshot,
     WatchlistEntry,
+    WatchRule,
 )
 
 GENERATED_DIR = Path(__file__).resolve().parent.parent / "frontend" / "src" / "api" / "generated"
@@ -34,7 +36,14 @@ class _ResponseSchema(GenerateJsonSchema):
 
 def build_schema() -> dict[str, Any]:
     """Return one JSON schema that holds every model the API responds with."""
-    models: list[type[BaseModel]] = [VariantSnapshot, WatchlistEntry, AlertEvent, TrackerSettings]
+    models: list[type[BaseModel]] = [
+        VariantSnapshot,
+        WatchlistEntry,
+        WatchRule,
+        Restock,
+        AlertEvent,
+        TrackerSettings,
+    ]
     _, schema = models_json_schema(
         [(model, "serialization") for model in models],
         title="TrackerModels",

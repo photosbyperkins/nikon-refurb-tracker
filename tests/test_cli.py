@@ -96,7 +96,7 @@ def test_check_filters_display_but_stores_all_snapshots(
         _snapshot("1659B", "Z 6II", 75000, 2),
         _snapshot("1695Q", "Z 8", 50000, 1),
     ]
-    client.fetch_watchlist_items.return_value = [_snapshot("1761Q", "Z f", 45000, 0)]
+    client.fetch_watchlist_items.return_value = ([_snapshot("1761Q", "Z f", 45000, 0)], set())
     monkeypatch.setattr(scheduler, "NikonUSAClient", lambda db: client)
 
     assert cli.main(["check", "--sub50"] if sub50 else ["check"]) == 0

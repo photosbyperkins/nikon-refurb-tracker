@@ -20,7 +20,7 @@ from nikon_tracker.web.app import create_app
 def scraper() -> AsyncMock:
     client = AsyncMock(spec=NikonUSAClient)
     client.fetch_refurbished_catalog.return_value = []
-    client.fetch_watchlist_items.return_value = []
+    client.fetch_watchlist_items.return_value = ([], set())
     return client
 
 

@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, model_validator
 
 
 def resolve_package_path(relative_subpath: str) -> Path:
@@ -52,6 +52,12 @@ def clean_promo_message(raw_msg: str | None) -> str:
     return raw_msg.strip()
 
 
+# How old a reading of Nikon's price for a new item may be and still count as today's price.
+NEW_PRICE_GOOD_FOR = timedelta(hours=24)
+
+NewAvailability = Literal["in_stock", "backorder", "unavailable", "unknown"]
+
+
 class VariantSnapshot(BaseModel):
     """Represents the live or stored state of a single NikonUSA refurbished SKU variant."""
 
@@ -73,6 +79,12 @@ class VariantSnapshot(BaseModel):
     refurb_sale_cents: int = Field(description="Current effective refurbished price in cents")
     new_retail_cents: int | None = Field(
         default=None, description="Current brand-new retail price on NikonUSA in cents"
+    )
+    new_availability: NewAvailability = Field(
+        default="unknown", description="Whether NikonUSA sells it brand-new right now"
+    )
+    new_price_checked_at: str | None = Field(
+        default=None, description="When Nikon's page for the brand-new item was last read"
     )
     true_msrp_cents: int | None = Field(
         default=None, description="Official brand-new MSRP in cents"
@@ -131,6 +143,22 @@ class VariantSnapshot(BaseModel):
         if self.true_msrp_cents and self.true_msrp_cents > 0:
             return round((self.true_msrp_cents - self.refurb_sale_cents) / 100.0, 2)
         return None
+
+    @computed_field
+    @property
+    def savings_vs_new_dollars(self) -> float | None:
+        """How much less this costs than buying it brand-new today. Zero or less when new is no dearer.
+
+        None when Nikon doesn't sell it new right now, or that price hasn't been read lately.
+        """
+        if not self.new_retail_cents or self.new_availability not in ("in_stock", "backorder"):
+            return None
+        if not self.new_price_checked_at:
+            return None
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(self.new_price_checked_at)
+        if age > NEW_PRICE_GOOD_FOR:
+            return None
+        return round((self.new_retail_cents - self.refurb_sale_cents) / 100.0, 2)
 
     @computed_field
     @property
@@ -221,18 +249,87 @@ class WatchlistEntry(BaseModel):
     )
 
 
+class WatchRule(BaseModel):
+    """Watches every item that fits a description, such as any Z lens under $500."""
+
+    id: int | None = None
+    name: str = Field(default="", max_length=80, description="Shown in alerts; made up from the conditions if empty")
+    search: str = Field(default="", max_length=80, description="Words the item's name or SKU must contain")
+    category: str = Field(default="ALL", description="A catalog category, or ALL")
+    mount: str = Field(default="ALL", description="A mount system, or ALL")
+    max_price_dollars: float | None = Field(default=None, gt=0, description="Highest refurbished price")
+    min_discount_pct_msrp: float | None = Field(
+        default=None, gt=0, lt=100, description="Smallest % off MSRP"
+    )
+    enabled: bool = True
+    created_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+
+    @model_validator(mode="after")
+    def _has_a_condition(self) -> WatchRule:
+        self.name, self.search = self.name.strip(), self.search.strip()
+        if (
+            not self.search
+            and self.category == "ALL"
+            and self.mount == "ALL"
+            and self.max_price_dollars is None
+            and self.min_discount_pct_msrp is None
+        ):
+            raise ValueError("Set at least one condition.")
+        return self
+
+    def matches(self, item: VariantSnapshot) -> bool:
+        """True if the item is in stock and meets every condition."""
+        text = f"{item.name} {item.sku} {item.new_sku}".lower()
+        return (
+            item.is_on_stock
+            and all(word in text for word in self.search.lower().split())
+            and self.category in ("ALL", item.category)
+            and self.mount in ("ALL", item.mount_system)
+            and (
+                self.max_price_dollars is None
+                or item.effective_price_dollars <= self.max_price_dollars
+            )
+            and (
+                self.min_discount_pct_msrp is None
+                or (item.discount_pct_vs_msrp or 0.0) >= self.min_discount_pct_msrp
+            )
+        )
+
+    @computed_field
+    @property
+    def title(self) -> str:
+        """The rule's name, or its conditions in words."""
+        if self.name:
+            return self.name
+        kinds = [k for k in (self.category.split(" (")[0], self.mount) if k != "ALL"]
+        words = [f"“{self.search}”"] if self.search else []
+        limits = []
+        if self.max_price_dollars is not None:
+            limits.append(f"up to ${self.max_price_dollars:,.2f}".removesuffix(".00"))
+        if self.min_discount_pct_msrp is not None:
+            limits.append(f"{self.min_discount_pct_msrp:g}% off or more")
+        return ", ".join(words + kinds + limits) if words or kinds else "Anything " + ", ".join(limits)
+
+
+AlertType = Literal[
+    "SUB_50_MSRP",
+    "FLASH_SALE_DROP",
+    "WATCHLIST_PRICE",
+    "WATCHLIST_PRICE_DROP",
+    "WATCHLIST_RESTOCK",
+    "RULE_MATCH",
+    "NEW_ARRIVAL",
+    "TEST_ALERT",
+]
+
+
 class AlertEvent(BaseModel):
     """Triggered alert event ready for multi-channel dispatch and logging."""
 
     id: int | None = None
-    event_type: Literal[
-        "SUB_50_MSRP",
-        "FLASH_SALE_DROP",
-        "WATCHLIST_PRICE",
-        "WATCHLIST_PRICE_DROP",
-        "WATCHLIST_RESTOCK",
-        "TEST_ALERT",
-    ]
+    event_type: AlertType
     sku: str
     name: str
     title: str
@@ -246,9 +343,28 @@ class AlertEvent(BaseModel):
     previous_price_dollars: float | None = None
     auto_open_browser: bool = False
     channels_sent: list[str] = Field(default_factory=list)
+    channels_waiting: list[str] = Field(
+        default_factory=list, description="Channels that didn't get the alert yet and will be tried again"
+    )
     triggered_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
+
+
+class Restock(BaseModel):
+    """One time an item came back in stock."""
+
+    sku: str
+    name: str
+    at: str
+    sold_out_at: str | None = None
+    hours_in_stock: float | None = Field(
+        default=None, description="None while it's still in stock, or when either end wasn't seen"
+    )
+    time_is_known: bool = Field(description="False when it came back while the tracker was off")
+
+
+TIME_OF_DAY = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 
 class TrackerSettings(BaseModel):
@@ -265,10 +381,25 @@ class TrackerSettings(BaseModel):
         default=True,
         description="Alert when a new refurb flash sale drops an in-stock item's price by >= 5%",
     )
+    alert_on_new_arrivals: bool = Field(
+        default=True, description="Alert when Nikon lists something refurbished for the first time"
+    )
     alert_cooldown_minutes: int = Field(
         default=360,
         ge=1,
-        description="Minimum minutes before re-alerting on the exact same SKU at the same price",
+        description=(
+            "Minutes before the same alert can repeat, if the item sold out or changed price in between. "
+            "A deal that hasn't changed is never repeated."
+        ),
+    )
+
+    # Alerts found during quiet hours wait until they end. Times are local, and may span midnight.
+    quiet_hours_enabled: bool = False
+    quiet_hours_start: str = Field(default="22:00", pattern=TIME_OF_DAY)
+    quiet_hours_end: str = Field(default="07:00", pattern=TIME_OF_DAY)
+
+    check_for_updates: bool = Field(
+        default=True, description="Ask GitHub once a day whether a newer version is out"
     )
 
     # Desktop notifications
@@ -295,6 +426,19 @@ class TrackerSettings(BaseModel):
     pushover_enabled: bool = False
     pushover_user_key: str = ""
     pushover_api_token: str = ""
+
+    def quiet_until(self, now: datetime) -> datetime | None:
+        """When the current quiet hours end, or None outside them. `now` is local and has a time zone."""
+        if not self.quiet_hours_enabled or self.quiet_hours_start == self.quiet_hours_end:
+            return None
+        clock = now.strftime("%H:%M")
+        start, end = self.quiet_hours_start, self.quiet_hours_end
+        is_quiet = start <= clock < end if start < end else clock >= start or clock < end
+        if not is_quiet:
+            return None
+        hour, minute = map(int, end.split(":"))
+        ends = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        return ends if clock < end else ends + timedelta(days=1)
 
 
 # Built-in presets for high-demand Nikon refurbished cameras & lenses (including frequently out-of-stock items)
@@ -475,7 +619,7 @@ _CACHED_CATALOG: list[dict[str, Any]] | None = None
 
 
 def load_refurbished_catalog() -> list[dict[str, Any]]:
-    """Load the full 266-item NikonUSA refurbished catalog (out-of-stock & in-stock)."""
+    """Load the bundled list of every known refurbished item, in stock or not."""
     global _CACHED_CATALOG
     if _CACHED_CATALOG is not None:
         return _CACHED_CATALOG

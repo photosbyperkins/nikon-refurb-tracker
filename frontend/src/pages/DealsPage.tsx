@@ -23,6 +23,7 @@ import {
   type SortKey,
 } from "../lib/deals";
 import { shortCategory } from "../lib/catalog";
+import { describeNewToday } from "../lib/newPrice";
 import { formatMoney, formatNumber, formatPercent, plural } from "../lib/format";
 import { describeSellout, describeStock, describeVelocity } from "../lib/stock";
 import { useDebounced, useSearchShortcut } from "../state/hooks";
@@ -227,6 +228,13 @@ export function DealsPage() {
             >
               Extra promo
             </ToggleChip>
+            <ToggleChip
+              pressed={filters.cheaperThanNewOnly}
+              title="Hides items that cost the same or less brand-new today"
+              onClick={() => change({ cheaperThanNewOnly: !filters.cheaperThanNewOnly })}
+            >
+              Cheaper than new
+            </ToggleChip>
           </div>
         </div>
       </section>
@@ -413,6 +421,8 @@ function DealRow({
   const stock = describeStock(deal.is_on_stock, deal.available_quantity);
   const sellout = describeSellout(deal.velocity, deal.is_on_stock);
   const velocity = describeVelocity(deal.velocity);
+  const today = describeNewToday(deal);
+  const isLowest = deal.is_all_time_low && deal.is_on_stock;
 
   return (
     <Row
@@ -432,9 +442,14 @@ function DealRow({
             deal.lowest_seen_cents ? `Low ${formatMoney(deal.lowest_seen_cents / 100)}` : "",
           ]}
         >
-          {(deal.promo_message || (deal.is_all_time_low && deal.is_on_stock)) && (
+          {(deal.promo_message || isLowest || today?.warning) && (
             <div className="tag-row">
-              {deal.is_all_time_low && deal.is_on_stock && (
+              {today?.warning && (
+                <Tag tone="warn" icon="warning">
+                  {today.warning}
+                </Tag>
+              )}
+              {isLowest && (
                 <Tag tone="info" icon="lowest" title="The lowest price seen for this item">
                   All-time low
                 </Tag>
@@ -470,6 +485,14 @@ function DealRow({
           onCancel={onCancelEdit}
           onSave={onSaveMsrp}
         />
+        {today && (
+          <p className="faint small">
+            <a href={today.url} target="_blank" rel="noopener">
+              {today.price}
+            </a>
+            {today.note}
+          </p>
+        )}
       </Cell>
       <Cell label="Off" className="figures">
         {deal.discount_pct_vs_msrp === null ? (

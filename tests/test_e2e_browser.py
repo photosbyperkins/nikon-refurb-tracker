@@ -30,7 +30,7 @@ def test_dashboard_offers_only_categories_the_catalog_uses() -> None:
 
 def test_e2e_full_user_journey_catalog_filters_and_inline_msrp(tmp_path: Path):
     """End-to-end test of the complete user workflow:
-    - Boot dashboard -> Seed 266-item catalog
+    - Boot dashboard -> Seed the catalog
     - Filter by each Quick-Category pill and each Mount System
     - Inline edit MSRP on a deal and verify live discount recalculation
     - Add & edit a watchlist rule with notify_on_price_drop
@@ -48,7 +48,7 @@ def test_e2e_full_user_journey_catalog_filters_and_inline_msrp(tmp_path: Path):
     assert client.get("/static/assets/app.css").status_code == 200
     assert client.get("/static/assets/app.js").status_code == 200
 
-    # 2. Seed all 266 catalog items
+    # 2. Seed all catalog items
     seed_res = client.post("/api/seed-catalog")
     assert seed_res.status_code == 200
     seed_data = seed_res.json()

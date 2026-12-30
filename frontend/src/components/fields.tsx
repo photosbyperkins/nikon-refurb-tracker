@@ -62,6 +62,23 @@ export function SelectField({
   );
 }
 
+/** A labelled dropdown for a form. */
+export function SelectBox({
+  label,
+  children,
+  ...select
+}: { label: string } & ComponentProps<"select">) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select {...select} id={id} className="input">
+        {children}
+      </select>
+    </div>
+  );
+}
+
 export function Switch({
   label,
   hint,

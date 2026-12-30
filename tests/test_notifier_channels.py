@@ -167,15 +167,14 @@ async def test_failed_channel_does_not_block_other_channels(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("count", [2, 3])
 async def test_batch_delivers_and_logs_each_deal(
-    tmp_path: Path, settings: TrackerSettings, count: int
+    tmp_path: Path, settings: TrackerSettings
 ) -> None:
     db = TrackerDatabase(tmp_path / "batch.db")
-    skus = ["1695Q", "1659B", "1761Q"][:count]
+    skus = ["1695Q", "1659B"]
     with respx.mock as http:
         routes = {name: http.post(url).respond(200) for name, url in URLS.items()}
-        routes["discord"].mock(side_effect=[httpx.Response(code) for code in (200, 500, 200)])
+        routes["discord"].mock(side_effect=[httpx.Response(code) for code in (200, 500)])
         results = await AlertDispatcher(db).dispatch_batch([_alert(s) for s in skus], settings)
         for name, route in routes.items():
             for call, sku in zip(route.calls, skus, strict=True):

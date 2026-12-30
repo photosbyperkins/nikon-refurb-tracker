@@ -100,6 +100,12 @@
   justify-content: space-between;
 }
 
+.rail-version a {
+  display: block;
+  color: var(--brand-ink);
+  font-weight: 500;
+}
+
 .scanner {
   font-variant-numeric: tabular-nums;
 }

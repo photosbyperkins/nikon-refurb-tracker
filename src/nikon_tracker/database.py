@@ -9,7 +9,16 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from nikon_tracker.models import AlertEvent, TrackerSettings, VariantSnapshot, WatchlistEntry
+from pydantic import ValidationError
+
+from nikon_tracker.models import (
+    AlertEvent,
+    Restock,
+    TrackerSettings,
+    VariantSnapshot,
+    WatchlistEntry,
+    WatchRule,
+)
 
 
 def get_default_db_path() -> Path:
@@ -93,6 +102,8 @@ class TrackerDatabase:
                     refurb_reg_cents INTEGER NOT NULL,
                     refurb_sale_cents INTEGER NOT NULL,
                     new_retail_cents INTEGER,
+                    new_availability TEXT NOT NULL DEFAULT 'unknown',
+                    new_price_checked_at TEXT,
                     true_msrp_cents INTEGER,
                     msrp_source TEXT NOT NULL DEFAULT 'unknown',
                     msrp_updated_at TEXT,
@@ -151,10 +162,37 @@ class TrackerDatabase:
                     available_quantity INTEGER NOT NULL DEFAULT 0,
                     previous_price_dollars REAL,
                     channels_sent TEXT NOT NULL DEFAULT '[]',
+                    -- 0 when it was dropped, or had nowhere to go: then it may be sent again.
+                    heard INTEGER NOT NULL DEFAULT 1,
                     triggered_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_alerts_sku_time
                     ON alerts_log(sku, event_type, triggered_at);
+
+                -- Alerts a channel hasn't received yet, and when to try next.
+                CREATE TABLE IF NOT EXISTS waiting_deliveries (
+                    alert_id INTEGER NOT NULL REFERENCES alerts_log(id) ON DELETE CASCADE,
+                    channel TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 1,
+                    next_try_at TEXT NOT NULL,
+                    PRIMARY KEY (alert_id, channel)
+                );
+
+                CREATE TABLE IF NOT EXISTS watch_rules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    rule TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS snoozes (
+                    sku TEXT PRIMARY KEY,
+                    until TEXT NOT NULL
+                );
+
+                -- Times the tracker wasn't checking. Stock that changed then did so at an unknown time.
+                CREATE TABLE IF NOT EXISTS check_gaps (
+                    started_at TEXT NOT NULL,
+                    ended_at TEXT NOT NULL
+                );
 
                 CREATE TABLE IF NOT EXISTS settings (
                     key TEXT PRIMARY KEY,
@@ -162,11 +200,21 @@ class TrackerDatabase:
                 );
                 """
             )
-            # Migrate existing watchlist table if notify_on_price_drop column is missing
+            # Add the columns that databases from older versions don't have
+            for column in (
+                "watchlist ADD COLUMN notify_on_price_drop INTEGER NOT NULL DEFAULT 1",
+                "products_variants ADD COLUMN new_availability TEXT NOT NULL DEFAULT 'unknown'",
+                "products_variants ADD COLUMN new_price_checked_at TEXT",
+            ):
+                try:
+                    conn.execute(f"ALTER TABLE {column}")
+                except sqlite3.OperationalError:
+                    pass
+
             try:
-                conn.execute(
-                    "ALTER TABLE watchlist ADD COLUMN notify_on_price_drop INTEGER NOT NULL DEFAULT 1"
-                )
+                conn.execute("ALTER TABLE alerts_log ADD COLUMN heard INTEGER NOT NULL DEFAULT 1")
+                # Versions up to 1.1.1 gave up on an alert that a channel didn't take.
+                conn.execute("UPDATE alerts_log SET heard = 0 WHERE channels_sent = '[]'")
             except sqlite3.OperationalError:
                 pass
 
@@ -361,9 +409,6 @@ class TrackerDatabase:
                         msrp_updated_at = None
                     elif not snapshot.true_msrp_cents and previous.true_msrp_cents:
                         snapshot.true_msrp_cents = previous.true_msrp_cents
-                        snapshot.new_retail_cents = (
-                            snapshot.new_retail_cents or previous.new_retail_cents
-                        )
                         snapshot.msrp_source = previous.msrp_source
                         msrp_updated_at = None
                     elif (
@@ -371,6 +416,14 @@ class TrackerDatabase:
                         and snapshot.msrp_source == previous.msrp_source
                     ):
                         msrp_updated_at = None
+
+                    if not snapshot.new_price_checked_at:
+                        # Not read this time. How old the last reading is says whether it still counts.
+                        snapshot.new_retail_cents = (
+                            previous.new_retail_cents or snapshot.new_retail_cents
+                        )
+                        snapshot.new_availability = previous.new_availability
+                        snapshot.new_price_checked_at = previous.new_price_checked_at
 
                     lows = [
                         c
@@ -402,12 +455,13 @@ class TrackerDatabase:
                     INSERT INTO products_variants (
                         sku, new_sku, product_key, new_product_key, name, variant_label,
                         slug, new_slug, category, product_type_key, product_url, image_url,
-                        refurb_reg_cents, refurb_sale_cents, new_retail_cents, true_msrp_cents,
+                        refurb_reg_cents, refurb_sale_cents, new_retail_cents, new_availability,
+                        new_price_checked_at, true_msrp_cents,
                         msrp_source, msrp_updated_at, promo_message, is_on_stock,
                         available_quantity, add_to_cart_status, lowest_seen_cents,
                         highest_seen_cents, last_in_stock_at, updated_at
                     ) VALUES (
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                     )
                     ON CONFLICT(sku) DO UPDATE SET
                         new_sku = excluded.new_sku,
@@ -424,6 +478,8 @@ class TrackerDatabase:
                         refurb_reg_cents = excluded.refurb_reg_cents,
                         refurb_sale_cents = excluded.refurb_sale_cents,
                         new_retail_cents = COALESCE(excluded.new_retail_cents, products_variants.new_retail_cents),
+                        new_availability = excluded.new_availability,
+                        new_price_checked_at = excluded.new_price_checked_at,
                         true_msrp_cents = COALESCE(excluded.true_msrp_cents, products_variants.true_msrp_cents),
                         msrp_source = excluded.msrp_source,
                         msrp_updated_at = COALESCE(excluded.msrp_updated_at, products_variants.msrp_updated_at),
@@ -452,6 +508,8 @@ class TrackerDatabase:
                         snapshot.refurb_reg_cents,
                         snapshot.refurb_sale_cents,
                         snapshot.new_retail_cents,
+                        snapshot.new_availability,
+                        snapshot.new_price_checked_at,
                         snapshot.true_msrp_cents,
                         snapshot.msrp_source,
                         msrp_updated_at,
@@ -878,6 +936,122 @@ class TrackerDatabase:
             return cur.rowcount > 0
 
     # --- Backup & Restore ---
+    # --- Watch rules ---
+    def get_watch_rules(self) -> list[WatchRule]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT id, rule FROM watch_rules ORDER BY id").fetchall()
+        return [WatchRule(**{**json.loads(r["rule"]), "id": r["id"]}) for r in rows]
+
+    def save_watch_rule(self, rule: WatchRule) -> WatchRule | None:
+        """Add a rule, or change the one with the same id. None if there's no such rule."""
+        text = rule.model_dump_json(exclude={"id", "title"})
+        with self._connect() as conn:
+            if rule.id is None:
+                cur = conn.execute("INSERT INTO watch_rules (rule) VALUES (?)", (text,))
+                return rule.model_copy(update={"id": cur.lastrowid})
+            cur = conn.execute("UPDATE watch_rules SET rule = ? WHERE id = ?", (text, rule.id))
+            return rule if cur.rowcount else None
+
+    def delete_watch_rule(self, rule_id: int) -> bool:
+        with self._connect() as conn:
+            return conn.execute("DELETE FROM watch_rules WHERE id = ?", (rule_id,)).rowcount > 0
+
+    # --- Snoozes ---
+    def snooze(self, sku: str, until: datetime) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO snoozes (sku, until) VALUES (?, ?)",
+                (sku.strip().upper(), until.isoformat()),
+            )
+
+    def end_snooze(self, sku: str) -> bool:
+        with self._connect() as conn:
+            return (
+                conn.execute("DELETE FROM snoozes WHERE sku = ?", (sku.strip().upper(),)).rowcount > 0
+            )
+
+    def get_snoozes(self) -> dict[str, str]:
+        """Each snoozed SKU and when its snooze ends."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT sku, until FROM snoozes WHERE until > ? ORDER BY until", (now,)
+            ).fetchall()
+        return {r["sku"]: r["until"] for r in rows}
+
+    # --- Restocks ---
+    def record_check(self, now: datetime, longest_gap: timedelta) -> bool:
+        """Note that a check just finished. Returns whether there had been one before.
+
+        After a longer break than `longest_gap`, remember it: what changed then did so unseen.
+        """
+        with self._connect() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key = 'last_check_at'").fetchone()
+            if row and now - datetime.fromisoformat(row["value"]) > longest_gap:
+                conn.execute(
+                    "INSERT INTO check_gaps (started_at, ended_at) VALUES (?, ?)",
+                    (row["value"], now.isoformat()),
+                )
+            conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('last_check_at', ?)",
+                (now.isoformat(),),
+            )
+        return row is not None
+
+    def has_checked_before(self) -> bool:
+        with self._connect() as conn:
+            return (
+                conn.execute("SELECT 1 FROM settings WHERE key = 'last_check_at'").fetchone()
+                is not None
+            )
+
+    def get_restocks(self, sku: str | None = None, days: int = 90) -> list[Restock]:
+        """Each time an item came back in stock lately, newest first."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT h.sku, p.name, h.recorded_at, h.is_on_stock
+                FROM price_stock_history h JOIN products_variants p ON p.sku = h.sku
+                WHERE (? IS NULL OR h.sku = ?) AND (
+                    h.recorded_at >= ?
+                    -- The state each item was in when the period began.
+                    OR h.id IN (
+                        SELECT MAX(id) FROM price_stock_history WHERE recorded_at < ? GROUP BY sku
+                    )
+                )
+                ORDER BY h.sku, h.recorded_at, h.id
+                """,
+                (sku, sku, cutoff, cutoff),
+            ).fetchall()
+            gaps = conn.execute(
+                "SELECT started_at, ended_at FROM check_gaps WHERE ended_at >= ?", (cutoff,)
+            ).fetchall()
+
+        def was_seen(at: str) -> bool:
+            return not any(g["started_at"] < at <= g["ended_at"] for g in gaps)
+
+        restocks: list[Restock] = []
+        current: Restock | None = None
+        before: sqlite3.Row | None = None
+        for row in rows:
+            if before is None or before["sku"] != row["sku"]:
+                current = None
+            elif row["is_on_stock"] and not before["is_on_stock"]:
+                at = row["recorded_at"]
+                current = Restock(sku=row["sku"], name=row["name"], at=at, time_is_known=was_seen(at))
+                restocks.append(current)
+            elif current and not row["is_on_stock"]:
+                current.sold_out_at = row["recorded_at"]
+                if current.time_is_known and was_seen(row["recorded_at"]):
+                    lasted = datetime.fromisoformat(row["recorded_at"]) - datetime.fromisoformat(
+                        current.at
+                    )
+                    current.hours_in_stock = round(lasted.total_seconds() / 3600, 2)
+                current = None
+            before = row
+        return sorted(restocks, key=lambda r: r.at, reverse=True)
+
     def export_backup(self) -> dict[str, object]:
         """Export portable JSON backup of settings, watchlist rules, and manual MSRP overrides."""
         return {
@@ -885,6 +1059,7 @@ class TrackerDatabase:
             "exported_at": datetime.now(timezone.utc).isoformat(),
             "settings": self.get_settings().model_dump(),
             "watchlist": [w.model_dump() for w in self.get_watchlist()],
+            "watch_rules": [r.model_dump(exclude={"id", "title"}) for r in self.get_watch_rules()],
             "manual_msrps": self.get_manual_msrps(),
         }
 
@@ -892,6 +1067,7 @@ class TrackerDatabase:
         """Restore settings, watchlist rules, and manual MSRP overrides from a backup dictionary."""
         settings_restored = 0
         watchlist_restored = 0
+        rules_restored = 0
         manual_msrps_restored = 0
 
         raw_settings = payload.get("settings")
@@ -918,6 +1094,20 @@ class TrackerDatabase:
                     self.upsert_watchlist(entry)
                     watchlist_restored += 1
 
+        raw_rules = payload.get("watch_rules")
+        if isinstance(raw_rules, list):
+            there = [r.model_dump(exclude={"id", "created_at"}) for r in self.get_watch_rules()]
+            for item in raw_rules:
+                try:
+                    rule = WatchRule.model_validate(item)
+                except ValidationError:
+                    continue
+                rule.id = None
+                # Restoring the same backup twice must not double the rules.
+                if rule.model_dump(exclude={"id", "created_at"}) not in there:
+                    self.save_watch_rule(rule)
+                rules_restored += 1
+
         raw_msrps = payload.get("manual_msrps")
         if isinstance(raw_msrps, dict):
             for sku, dollars in raw_msrps.items():
@@ -929,35 +1119,58 @@ class TrackerDatabase:
         return {
             "settings_restored": settings_restored,
             "watchlist_restored": watchlist_restored,
+            "rules_restored": rules_restored,
             "manual_msrps_restored": manual_msrps_restored,
         }
 
     # --- Alerts Log & Cooldown ---
-    def has_recent_alert(
-        self, sku: str, event_type: str, effective_price_dollars: float, cooldown_minutes: int
+    def already_alerted(
+        self,
+        sku: str,
+        event_type: str,
+        effective_price_dollars: float,
+        cooldown_minutes: int,
+        include_unheard: bool = False,
     ) -> bool:
+        """True if this alert is recent, or is old but the item has neither sold out nor changed price since.
+
+        One that never got anywhere doesn't count, unless `include_unheard`.
+        """
         clean_sku = sku.strip().upper()
         cutoff = (datetime.now(timezone.utc) - timedelta(minutes=cooldown_minutes)).isoformat()
         with self._connect() as conn:
-            row = conn.execute(
+            last = conn.execute(
                 """
-                SELECT id FROM alerts_log
-                WHERE sku = ? AND event_type = ? AND ABS(effective_price_dollars - ?) < 0.05 AND triggered_at >= ?
+                SELECT MAX(triggered_at) AS at FROM alerts_log
+                WHERE sku = ? AND event_type = ? AND ABS(effective_price_dollars - ?) < 0.05
+                    AND (heard = 1 OR ?)
+                """,
+                (clean_sku, event_type, effective_price_dollars, include_unheard),
+            ).fetchone()["at"]
+            if last is None:
+                return False
+            if last >= cutoff:
+                return True
+            change = conn.execute(
+                """
+                SELECT 1 FROM price_stock_history
+                WHERE sku = ? AND recorded_at > ? AND (is_on_stock = 0 OR refurb_sale_cents != ?)
                 LIMIT 1
                 """,
-                (clean_sku, event_type, effective_price_dollars, cutoff),
+                (clean_sku, last, round(effective_price_dollars * 100)),
             ).fetchone()
-            return row is not None
+            return change is None
 
-    def log_alert(self, alert: AlertEvent) -> AlertEvent:
+    def log_alert(self, alert: AlertEvent, heard: bool = True) -> AlertEvent:
+        """Add an alert to the list, and queue it for each channel in `channels_waiting`."""
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO alerts_log (
                     event_type, sku, name, title, message, product_url, image_url,
                     effective_price_dollars, msrp_dollars, discount_pct_vs_msrp,
-                    available_quantity, previous_price_dollars, channels_sent, triggered_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    available_quantity, previous_price_dollars, channels_sent, heard, triggered_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     alert.event_type,
@@ -973,37 +1186,121 @@ class TrackerDatabase:
                     alert.available_quantity,
                     alert.previous_price_dollars,
                     json.dumps(alert.channels_sent),
+                    heard,
                     alert.triggered_at,
                 ),
             )
             alert.id = cur.lastrowid
+            conn.executemany(
+                "INSERT INTO waiting_deliveries (alert_id, channel, next_try_at) VALUES (?, ?, ?)",
+                [(alert.id, channel, alert.triggered_at) for channel in alert.channels_waiting],
+            )
             return alert
 
     def get_recent_alerts(self, limit: int = 50) -> list[AlertEvent]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM alerts_log ORDER BY triggered_at DESC LIMIT ?", (limit,)
+                """
+                SELECT alerts_log.*, (
+                    SELECT group_concat(channel) FROM waiting_deliveries WHERE alert_id = alerts_log.id
+                ) AS channels_waiting
+                FROM alerts_log ORDER BY triggered_at DESC LIMIT ?
+                """,
+                (limit,),
             ).fetchall()
-            return [
-                AlertEvent(
-                    id=r["id"],
-                    event_type=r["event_type"],
-                    sku=r["sku"],
-                    name=r["name"],
-                    title=r["title"],
-                    message=r["message"],
-                    product_url=r["product_url"],
-                    image_url=r["image_url"] or "",
-                    effective_price_dollars=r["effective_price_dollars"],
-                    msrp_dollars=r["msrp_dollars"],
-                    discount_pct_vs_msrp=r["discount_pct_vs_msrp"],
-                    available_quantity=r["available_quantity"],
-                    previous_price_dollars=r["previous_price_dollars"],
-                    channels_sent=json.loads(r["channels_sent"] or "[]"),
-                    triggered_at=r["triggered_at"],
-                )
-                for r in rows
-            ]
+            return [self._row_to_alert(r) for r in rows]
+
+    @staticmethod
+    def _row_to_alert(r: sqlite3.Row) -> AlertEvent:
+        return AlertEvent(
+            id=r["id"],
+            event_type=r["event_type"],
+            sku=r["sku"],
+            name=r["name"],
+            title=r["title"],
+            message=r["message"],
+            product_url=r["product_url"],
+            image_url=r["image_url"] or "",
+            effective_price_dollars=r["effective_price_dollars"],
+            msrp_dollars=r["msrp_dollars"],
+            discount_pct_vs_msrp=r["discount_pct_vs_msrp"],
+            available_quantity=r["available_quantity"],
+            previous_price_dollars=r["previous_price_dollars"],
+            channels_sent=json.loads(r["channels_sent"] or "[]"),
+            channels_waiting=sorted((r["channels_waiting"] or "").split(",")) if r["channels_waiting"] else [],
+            triggered_at=r["triggered_at"],
+        )
+
+    # --- Deliveries ---
+    def due_deliveries(self, now: datetime) -> list[tuple[AlertEvent, str, int]]:
+        """Return each waiting (alert, channel, attempts so far) whose next try is due, oldest alert first."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT alerts_log.*, w.channel AS channels_waiting, w.attempts
+                FROM waiting_deliveries w JOIN alerts_log ON alerts_log.id = w.alert_id
+                WHERE w.next_try_at <= ? ORDER BY alerts_log.id
+                """,
+                (now.isoformat(),),
+            ).fetchall()
+            return [(self._row_to_alert(r), r["channels_waiting"], r["attempts"]) for r in rows]
+
+    def postpone_delivery(self, alert_id: int, channel: str, next_try_at: datetime) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE waiting_deliveries SET attempts = attempts + 1, next_try_at = ?
+                WHERE alert_id = ? AND channel = ?
+                """,
+                (next_try_at.isoformat(), alert_id, channel),
+            )
+
+    def record_delivery(self, alert_id: int, channel: str) -> None:
+        """Note that an alert reached a channel."""
+        with self._connect() as conn:
+            self._stop_waiting(conn, alert_id, channel)
+            row = conn.execute(
+                "SELECT channels_sent FROM alerts_log WHERE id = ?", (alert_id,)
+            ).fetchone()
+            conn.execute(
+                "UPDATE alerts_log SET channels_sent = ? WHERE id = ?",
+                (json.dumps([*json.loads(row["channels_sent"]), channel]), alert_id),
+            )
+
+    def drop_delivery(self, alert_id: int, channel: str) -> None:
+        """Give up on a channel. An alert that got nowhere at all may be sent again when it's news."""
+        with self._connect() as conn:
+            self._stop_waiting(conn, alert_id, channel)
+            conn.execute(
+                """
+                UPDATE alerts_log SET heard = 0 WHERE id = ? AND channels_sent = '[]'
+                AND NOT EXISTS (SELECT 1 FROM waiting_deliveries WHERE alert_id = alerts_log.id)
+                """,
+                (alert_id,),
+            )
+
+    def record_failed_popup(self, alert_id: int) -> None:
+        """Stop trying to show a popup. It still counts as told, or it would start over forever."""
+        with self._connect() as conn:
+            self._stop_waiting(conn, alert_id, "desktop")
+
+    @staticmethod
+    def _stop_waiting(conn: sqlite3.Connection, alert_id: int, channel: str) -> None:
+        conn.execute(
+            "DELETE FROM waiting_deliveries WHERE alert_id = ? AND channel = ?", (alert_id, channel)
+        )
+
+    def latest_alert_price(self, sku: str) -> float | None:
+        """The price in the newest alert about an item."""
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT effective_price_dollars AS price FROM alerts_log
+                WHERE sku = ? AND event_type != 'TEST_ALERT' ORDER BY id DESC LIMIT 1
+                """,
+                (sku.strip().upper(),),
+            ).fetchone()
+        return float(row["price"]) if row else None
 
     # --- Settings ---
     def get_settings(self) -> TrackerSettings:
@@ -1050,6 +1347,8 @@ class TrackerDatabase:
             refurb_reg_cents=row["refurb_reg_cents"],
             refurb_sale_cents=row["refurb_sale_cents"],
             new_retail_cents=row["new_retail_cents"],
+            new_availability=row["new_availability"],
+            new_price_checked_at=row["new_price_checked_at"],
             true_msrp_cents=row["true_msrp_cents"],
             msrp_source=row["msrp_source"] or "unknown",
             promo_message=row["promo_message"] or "",

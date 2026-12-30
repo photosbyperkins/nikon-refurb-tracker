@@ -253,6 +253,48 @@ tr[data-changed] td {
   list-style: none;
 }
 
+.plain-list {
+  margin: 0;
+  list-style: none;
+}
+
+/* Restocks by weekday and time. The number is in each cell, so the tint only helps the eye. */
+.grid-frame {
+  max-width: 720px;
+  padding: var(--gap-3);
+  border: 1px solid var(--edge);
+  border-radius: var(--corner-large);
+  background: var(--panel);
+}
+
+.grid {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 2px;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.grid th {
+  padding: 0;
+  color: var(--ink-faint);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.grid tbody td {
+  height: 32px;
+  border-radius: var(--corner-small);
+  background: color-mix(in srgb, var(--chart-stock) var(--share), var(--raised));
+  font-weight: 600;
+}
+
+.grid tbody td[data-empty] {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+
 /* Forms and settings */
 .form {
   display: grid;
@@ -422,6 +464,14 @@ tr[data-changed] td {
 }
 
 @media (max-width: 760px) {
+  .grid {
+    font-size: var(--text-tiny);
+  }
+
+  .grid-frame {
+    padding: var(--gap-2);
+  }
+
   .scoreboard {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

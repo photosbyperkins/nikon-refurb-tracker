@@ -70,6 +70,25 @@ export function formatDateTime(iso: string): string {
   });
 }
 
+export function formatDate(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return iso;
+  return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+export function formatTime(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return iso;
+  return new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+
+/** A length of time in the largest unit that keeps it readable: "under an hour", "6 hours". */
+export function formatHours(hours: number): string {
+  if (hours < 1) return "under an hour";
+  if (hours < 47.5) return plural(Math.round(hours), "hour");
+  return plural(Math.round(hours / 24), "day");
+}
+
 export function formatDay(day: string): string {
   const match = DAY_RE.exec(day.trim());
   if (!match) return day;

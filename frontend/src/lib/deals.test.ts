@@ -20,6 +20,7 @@ describe("DEFAULT_FILTERS and SORT_OPTIONS", () => {
       lowestOnly: false,
       inStockOnly: true,
       promoOnly: false,
+      cheaperThanNewOnly: false,
     });
   });
 
@@ -59,6 +60,7 @@ describe("toDealsQuery", () => {
       lowestOnly: true,
       inStockOnly: false,
       promoOnly: true,
+      cheaperThanNewOnly: true,
     };
     const params = toDealsQuery(filters);
     expect(params.get("q")).toBe("Z 8");
@@ -66,6 +68,7 @@ describe("toDealsQuery", () => {
     expect(params.get("atl_only")).toBe("true");
     expect(params.get("in_stock_only")).toBe("false");
     expect(params.get("extra_sale_only")).toBe("true");
+    expect(params.get("cheaper_than_new_only")).toBe("true");
     expect(params.get("category")).toBe("Mirrorless Cameras (Z Series)");
     expect(params.get("mount")).toBe("Z-Mount FX");
     expect(params.get("sort_by")).toBe("price_asc");

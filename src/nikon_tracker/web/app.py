@@ -9,15 +9,17 @@ import json
 import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.types import Scope
 
 from nikon_tracker import __version__
+from nikon_tracker.autostart import Autostart, AutostartError
 from nikon_tracker.database import TrackerDatabase
 from nikon_tracker.models import (
     CATALOG_CATEGORIES,
@@ -26,12 +28,15 @@ from nikon_tracker.models import (
     TrackerSettings,
     VariantSnapshot,
     WatchlistEntry,
+    WatchRule,
     classify_nikon_mount,
     load_refurbished_catalog,
     resolve_package_path,
 )
 from nikon_tracker.scheduler import TrackerScheduler
 from nikon_tracker.scraper import NIKON_BASE_URL, parse_nikon_url
+from nikon_tracker.updates import UpdateChecker
+from nikon_tracker.web.access import AccessControl
 
 STATIC_DIR = resolve_package_path("web/static")
 
@@ -58,6 +63,14 @@ class ManualMsrpRequest(BaseModel):
     msrp_dollars: float
 
 
+class SnoozeRequest(BaseModel):
+    days: int = Field(ge=1, le=365)
+
+
+class AutostartRequest(BaseModel):
+    enabled: bool
+
+
 class WatchlistCreateRequest(BaseModel):
     url_or_sku: str = ""
     sku: str = ""
@@ -76,19 +89,31 @@ def create_app(
     db: TrackerDatabase | None = None,
     scheduler: TrackerScheduler | None = None,
     start_background_poller: bool = True,
+    autostart: Autostart | None = None,
+    password: str = "",
+    only_this_computer: bool = False,
 ) -> FastAPI:
-    """Create and configure the FastAPI application."""
+    """Create and configure the FastAPI application.
+
+    Without `autostart`, the dashboard doesn't offer to start the tracker at login.
+    `only_this_computer` refuses requests for any other name than this computer's own.
+    """
     tracker_db = db or TrackerDatabase()
     tracker_scheduler = scheduler or TrackerScheduler(db=tracker_db)
 
+    updates = UpdateChecker(tracker_db)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        looking: asyncio.Task[None] | None = None
         if start_background_poller:
             tracker_scheduler.start()
+            looking = asyncio.create_task(updates.run())
         try:
             yield
         finally:
-            if start_background_poller:
+            if looking is not None:
+                looking.cancel()
                 await tracker_scheduler.stop()
 
     app = FastAPI(
@@ -100,6 +125,10 @@ def create_app(
 
     app.state.db = tracker_db
     app.state.scheduler = tracker_scheduler
+    app.state.updates = updates
+    app.add_middleware(
+        AccessControl, password=password, only_this_computer=only_this_computer
+    )
 
     if STATIC_DIR.exists():
         app.mount("/static", DashboardFiles(directory=str(STATIC_DIR)), name="static")
@@ -156,6 +185,7 @@ def create_app(
         in_stock_only: bool = False,
         extra_sale_only: bool = False,
         atl_only: bool = False,
+        cheaper_than_new_only: bool = False,
         category: str | None = None,
         mount: str | None = None,
         q: str | None = None,
@@ -176,6 +206,12 @@ def create_app(
             if extra_sale_only and not v.is_extra_refurb_sale:
                 continue
             if atl_only and not v.is_all_time_low:
+                continue
+            if (
+                cheaper_than_new_only
+                and v.savings_vs_new_dollars is not None
+                and v.savings_vs_new_dollars <= 0
+            ):
                 continue
             if category and category != "ALL" and v.category != category:
                 continue
@@ -236,6 +272,7 @@ def create_app(
         in_stock_only: bool = Query(default=False),
         extra_sale_only: bool = Query(default=False),
         atl_only: bool = Query(default=False),
+        cheaper_than_new_only: bool = Query(default=False),
         category: str | None = Query(default=None),
         mount: str | None = Query(default=None),
         q: str | None = Query(default=None),
@@ -247,6 +284,7 @@ def create_app(
             in_stock_only=in_stock_only,
             extra_sale_only=extra_sale_only,
             atl_only=atl_only,
+            cheaper_than_new_only=cheaper_than_new_only,
             category=category,
             mount=mount,
             q=q or search,
@@ -276,6 +314,7 @@ def create_app(
         in_stock_only: bool = Query(default=False),
         extra_sale_only: bool = Query(default=False),
         atl_only: bool = Query(default=False),
+        cheaper_than_new_only: bool = Query(default=False),
         category: str | None = Query(default=None),
         mount: str | None = Query(default=None),
         q: str | None = Query(default=None),
@@ -288,6 +327,7 @@ def create_app(
             in_stock_only=in_stock_only,
             extra_sale_only=extra_sale_only,
             atl_only=atl_only,
+            cheaper_than_new_only=cheaper_than_new_only,
             category=category,
             mount=mount,
             q=q or search,
@@ -316,6 +356,9 @@ def create_app(
                 "Burn Rate (/hr)",
                 "Sellout Forecast",
                 "Product URL",
+                "New Price Today ($)",
+                "Savings vs New Today ($)",
+                "New Availability",
             ]
         )
         for v in filtered:
@@ -341,6 +384,10 @@ def create_app(
                     vel.get("burn_rate_per_hour", 0.0),
                     vel.get("sellout_forecast", ""),
                     v.product_url,
+                    # Only while it's a price from today that you could buy at.
+                    f"{v.new_retail_dollars:.2f}" if v.savings_vs_new_dollars is not None else "",
+                    f"{v.savings_vs_new_dollars:.2f}" if v.savings_vs_new_dollars is not None else "",
+                    v.new_availability if v.savings_vs_new_dollars is not None else "",
                 ]
             )
 
@@ -376,6 +423,7 @@ def create_app(
             "sku": clean_sku,
             "variant": variant.model_dump() if variant else None,
             "velocity": vel_map.get(clean_sku),
+            "restocks": [r.model_dump() for r in tracker_db.get_restocks(clean_sku)],
             "daily_history": daily_points,
             "history": points,
         }
@@ -507,9 +555,41 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Watchlist SKU {sku} not found")
         return {"deleted": True, "sku": sku.upper()}
 
+    def _rule_with_matches(rule: WatchRule) -> dict[str, Any]:
+        items = tracker_db.get_all_variants()
+        return {**rule.model_dump(), "matching_now": sum(map(rule.matches, items))}
+
+    @app.get("/api/watch-rules")
+    async def get_watch_rules() -> dict[str, Any]:
+        return {"items": [_rule_with_matches(r) for r in tracker_db.get_watch_rules()]}
+
+    @app.post("/api/watch-rules")
+    async def add_watch_rule(rule: WatchRule) -> dict[str, Any]:
+        saved = tracker_db.save_watch_rule(rule.model_copy(update={"id": None}))
+        assert saved is not None
+        return _rule_with_matches(saved)
+
+    @app.put("/api/watch-rules/{rule_id}")
+    async def change_watch_rule(rule_id: int, rule: WatchRule) -> dict[str, Any]:
+        saved = tracker_db.save_watch_rule(rule.model_copy(update={"id": rule_id}))
+        if saved is None:
+            raise HTTPException(status_code=404, detail="That rule is gone. It may have been removed.")
+        return _rule_with_matches(saved)
+
+    @app.delete("/api/watch-rules/{rule_id}")
+    async def delete_watch_rule(rule_id: int) -> dict[str, Any]:
+        if not tracker_db.delete_watch_rule(rule_id):
+            raise HTTPException(status_code=404, detail="That rule is already gone.")
+        return {"deleted": True, "id": rule_id}
+
+    @app.get("/api/restocks")
+    async def get_restocks() -> dict[str, Any]:
+        """Each time anything came back in stock in the last 90 days, newest first."""
+        return {"items": [r.model_dump() for r in tracker_db.get_restocks()]}
+
     @app.post("/api/seed-catalog")
     async def seed_full_catalog() -> dict[str, Any]:
-        """Seed all 266 curated refurbished & out-of-stock items into the local Deals database in a single batch transaction."""
+        """Add every item of the bundled catalog that isn't in Deals yet, as out of stock."""
         catalog = load_refurbished_catalog()
         existing_skus = {v.sku.upper() for v in tracker_db.get_all_variants()}
         to_insert: list[VariantSnapshot] = []
@@ -571,7 +651,25 @@ def create_app(
     @app.get("/api/alerts")
     async def get_alerts(limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
         alerts = tracker_db.get_recent_alerts(limit=limit)
-        return {"items": [a.model_dump() for a in alerts]}
+        names = {v.sku: v.name for v in tracker_db.get_all_variants()}
+        return {
+            "items": [a.model_dump() for a in alerts],
+            "snoozes": [
+                {"sku": sku, "name": names.get(sku, sku), "until": until}
+                for sku, until in tracker_db.get_snoozes().items()
+            ],
+        }
+
+    @app.put("/api/snoozes/{sku}")
+    async def snooze(sku: str, body: SnoozeRequest) -> dict[str, str]:
+        """Send no alerts about an item for some days."""
+        until = datetime.now(timezone.utc) + timedelta(days=body.days)
+        tracker_db.snooze(sku, until)
+        return {"sku": sku.strip().upper(), "until": until.isoformat()}
+
+    @app.delete("/api/snoozes/{sku}")
+    async def end_snooze(sku: str) -> dict[str, bool]:
+        return {"ended": tracker_db.end_snooze(sku)}
 
     @app.get("/api/settings")
     async def get_settings() -> dict[str, Any]:
@@ -582,6 +680,24 @@ def create_app(
         saved = tracker_db.save_settings(new_settings)
         tracker_scheduler.broadcast_event("status_updated", tracker_scheduler.get_status())
         return saved.model_dump()
+
+    @app.get("/api/this-computer")
+    async def get_this_computer() -> dict[str, Any]:
+        """What belongs to the computer the tracker runs on, and not in a backup."""
+        return {
+            "starts_at_login": autostart.is_on() if autostart else None,
+            "update": updates.notice(),
+        }
+
+    @app.put("/api/autostart")
+    async def set_autostart(body: AutostartRequest) -> dict[str, bool]:
+        if autostart is None:
+            raise HTTPException(status_code=409, detail="This tracker can’t start at login.")
+        try:
+            autostart.set(body.enabled)
+        except AutostartError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"starts_at_login": autostart.is_on()}
 
     @app.get("/api/backup")
     async def export_backup() -> Response:

@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { button, renderDashboard } from "../test/dashboard";
 import { alertEvent, fakeServer, settings } from "../test/fakeServer";
@@ -25,7 +25,7 @@ it("retries a failed settings load and fills the controls with the saved values"
     settings({ poll_interval_seconds: 37, desktop_sound_enabled: false, ntfy_topic: "studio" }),
   );
   await user.click(button("Try again"));
-  expect(server.requests.at(-1)).toEqual({ method: "GET", path: "/api/settings" });
+  expect(server.requests.filter((r) => r.path === "/api/settings")).toHaveLength(2);
   expect(interval().valueAsNumber).toBe(37);
   expect(topic().value).toBe("studio");
   expect(screen.getByRole("switch", { name: "Sound", checked: false })).toBeTruthy();
@@ -139,6 +139,7 @@ it("opens the file chooser, uploads the backup and reloads restored settings", a
   server.reply("POST /api/backup", {
     settings_restored: 1,
     watchlist_restored: 1,
+    rules_restored: 0,
     manual_msrps_restored: 2,
   });
   server.reply("GET /api/settings", backup.settings);
@@ -188,4 +189,49 @@ it("stops saying Saved when saving the same settings again fails", async () => {
   await user.click(button("Save settings"));
   expect(screen.getByText(/The database is busy/)).toBeTruthy();
   expect(screen.queryByText("Saved.")).toBeNull();
+});
+
+it("saves quiet hours with the settings", async () => {
+  const { server, user } = await openSettings();
+  const draft = settings({ quiet_hours_enabled: true, quiet_hours_start: "23:30" });
+  server.reply("PUT /api/settings", draft);
+  await user.click(screen.getByRole("switch", { name: "Use quiet hours" }));
+  fireEvent.change(screen.getByLabelText("From"), { target: { value: "23:30" } });
+  await user.click(button("Save settings"));
+  expect(server.requests.filter((r) => r.method === "PUT")).toEqual([
+    { method: "PUT", path: "/api/settings", body: draft },
+  ]);
+  expect(screen.getByText("Saved.")).toBeTruthy();
+});
+
+const atLogin = () => screen.getByRole<HTMLInputElement>("switch", { name: "Start at login" });
+
+it("offers to start at login only where that works", async () => {
+  await openSettings();
+  expect(screen.queryByRole("switch", { name: "Start at login" })).toBeNull();
+});
+
+it("changes start at login when saving, and says why when the computer refuses", async () => {
+  const server = fakeServer();
+  server.reply("GET /api/settings", settings());
+  server.reply("GET /api/this-computer", { starts_at_login: false, update: null });
+  const user = await renderDashboard(<SettingsPage />);
+  server.reply("PUT /api/settings", settings());
+  const changes = () =>
+    server.requests.filter((r) => r.path === "/api/autostart").map((r) => r.body);
+
+  await user.click(button("Save settings"));
+  expect(changes()).toEqual([]); // Nothing to change yet.
+
+  server.refuse("PUT /api/autostart", 409, "Move the app to your Applications folder first.");
+  await user.click(atLogin());
+  await user.click(button("Save settings"));
+  expect(screen.getByText("Move the app to your Applications folder first.")).toBeTruthy();
+  expect(screen.queryByText("Saved.")).toBeNull();
+
+  server.reply("PUT /api/autostart", { starts_at_login: true });
+  await user.click(button("Save settings"));
+  expect(changes()).toEqual([{ enabled: true }, { enabled: true }]);
+  expect(screen.getByText("Saved.")).toBeTruthy();
+  expect(atLogin().checked).toBe(true);
 });

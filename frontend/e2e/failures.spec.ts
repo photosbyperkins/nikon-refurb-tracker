@@ -19,6 +19,8 @@ test("a filter that can't load says so instead of showing the wrong list quietly
 });
 
 test("a watchlist that failed to load comes back with Try again", async ({ page }) => {
+  // Without live events either, or the page may recover by itself before the button is pressed.
+  await page.route("**/api/events", (route) => route.abort());
   await page.route("**/api/watchlist", (route) => route.abort());
   await page.goto("/#watchlist");
   await expect(page.getByRole("heading", { name: "This didn’t load" })).toBeVisible();

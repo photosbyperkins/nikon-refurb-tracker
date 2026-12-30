@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sys
 
 import uvicorn
@@ -15,6 +16,7 @@ from nikon_tracker.models import WatchlistEntry, load_refurbished_catalog
 from nikon_tracker.scheduler import TrackerScheduler
 from nikon_tracker.scraper import parse_nikon_url
 from nikon_tracker.tray import run_tray_app
+from nikon_tracker.web.access import is_this_computer
 from nikon_tracker.web.app import create_app
 
 
@@ -180,6 +182,9 @@ def main(argv: list[str] | None = None) -> int:
     start_p.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     start_p.add_argument("--port", type=int, default=8470, help="Bind port (default: 8470)")
     start_p.add_argument(
+        "--db", default=None, help="Database file (default: data/tracker.db in the current folder)"
+    )
+    start_p.add_argument(
         "--headless",
         action="store_true",
         help="Run FastAPI server + background poller in terminal without system tray",
@@ -207,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # catalog command
     cat_p = subparsers.add_parser(
-        "catalog", help="Browse the full 266-item NikonUSA refurbished & out-of-stock catalog"
+        "catalog", help="Browse every known NikonUSA refurbished item, in stock or not"
     )
     cat_p.add_argument("--search", "-q", default=None, help="Filter by keyword or SKU (e.g. Z8, Plena, 180-600)")
     cat_p.add_argument("--category", "-c", default=None, help="Filter by category (e.g. Mirrorless, NIKKOR Z)")
@@ -267,15 +272,32 @@ def main(argv: list[str] | None = None) -> int:
     port = getattr(args, "port", 8470)
     headless = getattr(args, "headless", False)
     no_browser = getattr(args, "no_browser", False)
+    if getattr(args, "db", None):
+        os.environ["NIKON_TRACKER_DB"] = args.db
+
+    password = os.environ.get("NIKON_TRACKER_PASSWORD", "").strip()
+    if not is_this_computer(host) and not password:
+        print(
+            f"Error: --host {host} lets other devices open the dashboard, which shows your settings "
+            "and tokens.\nSet a password in the NIKON_TRACKER_PASSWORD environment variable first.",
+            file=sys.stderr,
+        )
+        return 2
 
     if headless:
         db = TrackerDatabase()
         scheduler = TrackerScheduler(db=db)
-        app = create_app(db=db, scheduler=scheduler, start_background_poller=True)
+        app = create_app(
+            db=db,
+            scheduler=scheduler,
+            start_background_poller=True,
+            password=password,
+            only_this_computer=not password,
+        )
         print(f"NikonUSA Refurbished Tracker running at http://{host}:{port}")
         uvicorn.run(app, host=host, port=port, log_level="info")
     else:
-        run_tray_app(host=host, port=port, open_browser=not no_browser)
+        run_tray_app(host=host, port=port, open_browser=not no_browser, password=password)
     return 0
 
 

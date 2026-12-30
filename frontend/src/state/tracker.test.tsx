@@ -23,7 +23,7 @@ const completion = {
 it("loads status, watchlist and alerts before the live connection opens", async () => {
   const server = fakeServer();
   server.reply("GET /api/watchlist", { items: [watchItem()], presets: [], preset_categories: [] });
-  server.reply("GET /api/alerts", { items: [alertEvent(), alertEvent({ id: 2 })] });
+  server.reply("GET /api/alerts", { items: [alertEvent(), alertEvent({ id: 2 })], snoozes: [] });
   await renderDashboard(controls);
   expect(server.requests).toEqual(
     expect.arrayContaining(
@@ -86,7 +86,7 @@ it("reloads deals and the watchlist on completion and highlights only changed ro
 it("announces an incoming alert once and updates the alert count", async () => {
   const server = fakeServer();
   await renderDashboard(controls);
-  server.reply("GET /api/alerts", { items: [alertEvent()] });
+  server.reply("GET /api/alerts", { items: [alertEvent()], snoozes: [] });
   await act(async () => server.stream.send(completion));
   expect(screen.getByRole("link", { name: "Alerts 1" })).toBeTruthy();
   expect(screen.getByRole("status").textContent).toBe("1 new alert");
@@ -205,7 +205,7 @@ it("catches up on what it missed when the live connection comes back", async () 
   await act(async () => server.stream.send(connected));
   expect(screen.getByRole("link", { name: "Watchlist 0" })).toBeTruthy();
   server.reply("GET /api/watchlist", { items: [watchItem()], presets: [], preset_categories: [] });
-  server.reply("GET /api/alerts", { items: [alertEvent()] });
+  server.reply("GET /api/alerts", { items: [alertEvent()], snoozes: [] });
   act(() => server.stream.fail());
   await advance(5000);
   await act(async () => server.stream.send(connected));

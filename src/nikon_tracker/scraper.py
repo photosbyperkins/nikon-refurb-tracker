@@ -6,6 +6,8 @@ import asyncio
 import json
 import logging
 import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlparse
 
@@ -13,6 +15,7 @@ import httpx
 
 from nikon_tracker.database import TrackerDatabase
 from nikon_tracker.models import (
+    NewAvailability,
     VariantSnapshot,
     WatchlistEntry,
     classify_nikon_category,
@@ -82,6 +85,59 @@ def extract_next_data_from_html(html_text: str) -> dict[str, Any]:
     return json.loads(m.group(1))
 
 
+# Nikon's price for a new item changes far less often than refurbished stock does.
+READ_NEW_PRICE_EVERY = timedelta(hours=6)
+RETRY_NEW_PRICE_AFTER = timedelta(minutes=15)
+
+
+@dataclass(frozen=True)
+class NewPrice:
+    """What Nikon asks for the brand-new version of an item, and whether it sells it now."""
+
+    msrp_cents: int
+    retail_cents: int
+    availability: NewAvailability
+    read_at: datetime
+
+    @classmethod
+    def from_variant(cls, variant: dict[str, Any]) -> NewPrice | None:
+        price = variant.get("price")
+        if not isinstance(price, dict):
+            return None
+        retail = price.get("centAmount")
+        if not isinstance(retail, int) or retail <= 0:
+            return None
+        base = price.get("custom", {}).get("fields", {}).get("basePrice", {}).get("centAmount")
+        discounted = (variant.get("discountedPrice") or {}).get("centAmount")
+        availability: NewAvailability = "unknown"
+        if variant.get("isOnStock"):
+            availability = "in_stock"
+        elif variant.get("addToCartStatus") in ("BACKORDER", "PREORDER"):
+            availability = "backorder"
+        elif "isOnStock" in variant:
+            availability = "unavailable"
+        return cls(
+            msrp_cents=base if isinstance(base, int) and base >= retail else retail,
+            retail_cents=min(retail, discounted) if isinstance(discounted, int) and discounted > 0 else retail,
+            availability=availability,
+            read_at=datetime.now(timezone.utc),
+        )
+
+    def is_fresh(self) -> bool:
+        return datetime.now(timezone.utc) - self.read_at < READ_NEW_PRICE_EVERY
+
+    def apply_to(self, item: VariantSnapshot) -> None:
+        item.true_msrp_cents = self.msrp_cents
+        item.msrp_source = "new_catalog"
+        item.new_retail_cents = self.retail_cents
+        item.new_availability = self.availability
+        item.new_price_checked_at = self.read_at.isoformat()
+
+
+class NikonPageError(RuntimeError):
+    """Nikon's site answered, but without the list the tracker needs. The message is for the user."""
+
+
 class NikonUSAClient:
     """Async client for scraping NikonUSA refurbished listings and resolving true New MSRPs."""
 
@@ -97,8 +153,9 @@ class NikonUSAClient:
         self._shared_loop: asyncio.AbstractEventLoop | None = None
         self.build_id: str | None = None
         self._semaphore = asyncio.Semaphore(max_concurrency)
-        # In-memory cache of new product variant MSRPs: {new_sku: (msrp_cents, retail_cents)}
-        self._new_sku_msrp_cache: dict[str, tuple[int, int]] = {}
+        # By new SKU: what its page said, and when a page that didn't say is worth another look.
+        self._new_prices: dict[str, NewPrice] = {}
+        self._look_again_at: dict[str, datetime] = {}
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._external_client is not None:
@@ -201,58 +258,54 @@ class NikonUSAClient:
             if attrs.get("isRefurbished"):
                 continue
             sku = str(var.get("sku") or "").strip()
-            price_obj = var.get("price")
-            if not sku or not isinstance(price_obj, dict):
-                continue
-            retail_cents = price_obj.get("centAmount")
-            if not isinstance(retail_cents, int) or retail_cents <= 0:
-                continue
-            base_cents = (
-                price_obj.get("custom", {})
-                .get("fields", {})
-                .get("basePrice", {})
-                .get("centAmount")
-            )
-            msrp_cents = (
-                base_cents
-                if isinstance(base_cents, int) and base_cents >= retail_cents
-                else retail_cents
-            )
-            self._new_sku_msrp_cache[sku] = (msrp_cents, retail_cents)
+            price = NewPrice.from_variant(var)
+            if sku and price:
+                self._new_prices[sku] = price
 
     async def fetch_refurbished_catalog(self) -> list[VariantSnapshot]:
-        """Fetch all refurbished products & variants from NikonUSA and resolve their true New MSRPs."""
+        """Fetch all refurbished products & variants from NikonUSA and resolve their true New MSRPs.
+
+        Raises NikonPageError when the list is missing, empty or cut short. Everything absent from
+        the result is taken to be sold out, so a page that can't be read must not look like one.
+        """
         client = await self._get_client()
         all_products: list[dict[str, Any]] = []
         offset = 0
         limit = 99
 
         while True:
+            params = {"limit": str(limit), "offset": str(offset)}
+            refurb_ds: dict[str, Any] | None = None
             try:
-                page_props = await self.fetch_next_json(
-                    client,
-                    "refurbished-cameras.json",
-                    params={"limit": str(limit), "offset": str(offset)},
+                refurb_ds = self._find_refurb_datasource(
+                    await self.fetch_next_json(client, "refurbished-cameras.json", params=params)
                 )
-            except Exception:
+            except Exception as exc:
+                logger.debug("Could not read the refurbished list as JSON: %s", exc)
+            if refurb_ds is None:
                 # Fallback directly to HTML __NEXT_DATA__ extraction
-                resp = await client.get(
-                    f"{NIKON_BASE_URL}{REFURB_CATALOG_PATH}",
-                    params={"limit": str(limit), "offset": str(offset)},
-                )
+                resp = await client.get(f"{NIKON_BASE_URL}{REFURB_CATALOG_PATH}", params=params)
                 resp.raise_for_status()
                 next_data = extract_next_data_from_html(resp.text)
                 self.build_id = str(next_data.get("buildId") or self.build_id or "")
-                page_props = next_data.get("props", {}).get("pageProps", {})
+                refurb_ds = self._find_refurb_datasource(
+                    next_data.get("props", {}).get("pageProps", {})
+                )
+            if refurb_ds is None:
+                raise NikonPageError(
+                    "Nikon’s refurbished page has no product list. The page may have changed."
+                )
 
-            refurb_ds = self._find_refurb_datasource(page_props)
-            items = refurb_ds.get("items", []) if refurb_ds else []
-            total = refurb_ds.get("total", len(items)) if refurb_ds else len(items)
-
+            items = refurb_ds.get("items") or []
+            total = refurb_ds.get("total") or 0
             all_products.extend(items)
             offset += len(items)
-            if not items or offset >= total:
+            if offset >= total:
                 break
+            if not items:
+                raise NikonPageError(
+                    f"Nikon sent only {offset} of its {total} refurbished products."
+                )
 
         snapshots: list[VariantSnapshot] = []
         seen_skus: set[str] = set()
@@ -261,6 +314,8 @@ class NikonUSAClient:
                 if snap.sku not in seen_skus:
                     seen_skus.add(snap.sku)
                     snapshots.append(snap)
+        if not snapshots:
+            raise NikonPageError("Nikon’s refurbished list came back empty.")
 
         # Resolve true brand-new MSRPs for all snapshots
         await self._resolve_msrps_batch(client, snapshots)
@@ -268,13 +323,16 @@ class NikonUSAClient:
 
     async def fetch_watchlist_items(
         self, watchlist: list[WatchlistEntry], catalog_skus: set[str]
-    ) -> list[VariantSnapshot]:
-        """Fetch individual product pages concurrently for watchlisted items not already in the in-stock catalog."""
+    ) -> tuple[list[VariantSnapshot], set[str]]:
+        """Fetch individual product pages concurrently for watchlisted items not already in the in-stock catalog.
+
+        Returns what the pages say, and the watched SKUs whose page couldn't be read this time.
+        """
         missing_entries = [
             w for w in watchlist if w.enabled and w.sku.upper() not in catalog_skus
         ]
         if not missing_entries:
-            return []
+            return [], set()
 
         client = await self._get_client()
         # Group by (slug, product_key) to avoid duplicate product page fetches
@@ -290,7 +348,11 @@ class NikonUSAClient:
         )
         snapshots: list[VariantSnapshot] = []
         seen_skus: set[str] = set()
-        for prod_snaps in page_results:
+        unread_skus: set[str] = set()
+        for entries, prod_snaps in zip(by_page.values(), page_results, strict=True):
+            if prod_snaps is None:
+                unread_skus.update(w.sku.upper() for w in entries)
+                continue
             for snap in prod_snaps:
                 if snap.sku not in seen_skus:
                     seen_skus.add(snap.sku)
@@ -298,7 +360,7 @@ class NikonUSAClient:
 
         if snapshots:
             await self._resolve_msrps_batch(client, snapshots)
-        return snapshots
+        return snapshots, unread_skus - seen_skus
 
     async def fetch_product_by_url_or_slug(
         self, slug: str, product_key: str
@@ -308,19 +370,24 @@ class NikonUSAClient:
         snaps = await self._fetch_single_product_page(client, slug, product_key)
         if snaps:
             await self._resolve_msrps_batch(client, snaps)
-        return snaps
+        return snaps or []
 
     async def _fetch_single_product_page(
         self, client: httpx.AsyncClient, slug: str, product_key: str
-    ) -> list[VariantSnapshot]:
-        """Fetch /_next/data/{buildId}/en-US/p/{slug}/{product_key}/overview.json (or HTML fallback)."""
+    ) -> list[VariantSnapshot] | None:
+        """Fetch /_next/data/{buildId}/en-US/p/{slug}/{product_key}/overview.json (or HTML fallback).
+
+        An empty list means Nikon has no such page. None means it couldn't be read this time.
+        """
         route = f"p/{slug}/{product_key}/overview.json"
         page_props: dict[str, Any] | None = None
         async with self._semaphore:
             try:
                 page_props = await self.fetch_next_json(client, route)
             except httpx.HTTPStatusError as e:
-                if e.response.status_code == 404 and product_key.endswith(("B", "Q")):
+                if e.response.status_code != 404:
+                    return None
+                if product_key.endswith(("B", "Q")):
                     # Try alternate refurb suffix (B <-> Q) in case Nikon switched the SKU suffix
                     alt_suffix = "Q" if product_key.endswith("B") else "B"
                     alt_key = product_key[:-1] + alt_suffix
@@ -328,70 +395,52 @@ class NikonUSAClient:
                         page_props = await self.fetch_next_json(
                             client, f"p/{slug}/{alt_key}/overview.json"
                         )
+                    except httpx.HTTPStatusError as alt:
+                        return [] if alt.response.status_code == 404 else None
                     except Exception:
-                        return []
+                        return None
                 else:
                     return []
             except Exception:
                 # Fallback to HTML page
                 try:
                     resp = await client.get(f"{NIKON_BASE_URL}/p/{slug}/{product_key}/overview")
-                    if resp.status_code == 200:
-                        next_data = extract_next_data_from_html(resp.text)
-                        page_props = next_data.get("props", {}).get("pageProps", {})
+                    if resp.status_code == 404:
+                        return []
+                    resp.raise_for_status()
+                    next_data = extract_next_data_from_html(resp.text)
+                    page_props = next_data.get("props", {}).get("pageProps", {})
                 except Exception:
-                    return []
+                    return None
 
         if not page_props:
-            return []
+            return None
 
         ds = page_props.get("data", {}).get("data", {}).get("dataSources", {})
         for val in ds.values():
             if isinstance(val, dict) and isinstance(val.get("product"), dict):
                 return self._parse_product_variants(val["product"])
-        return []
+        return None
 
     async def _resolve_msrps_batch(
         self, client: httpx.AsyncClient, snapshots: list[VariantSnapshot]
     ) -> None:
-        """Populate true_msrp_cents and new_retail_cents on every VariantSnapshot."""
+        """Fill in what each item costs new: its official MSRP, and Nikon's price today."""
+        now = datetime.now(timezone.utc)
         to_lookup_by_page: dict[tuple[str, str], list[VariantSnapshot]] = {}
-
         for snap in snapshots:
-            # 1. Check SQLite cached MSRP (manual override or fresh new_catalog entry)
-            if self.db is not None:
-                cached = self.db.get_cached_msrp(snap.sku)
-                if cached is not None:
-                    msrp_cents, retail_cents, source = cached
-                    snap.true_msrp_cents = msrp_cents
-                    snap.new_retail_cents = retail_cents or snap.new_retail_cents
-                    snap.msrp_source = source  # type: ignore[assignment]
-                    continue
-
-            # 2. Check in-memory new SKU cache
-            if snap.new_sku in self._new_sku_msrp_cache:
-                msrp_cents, retail_cents = self._new_sku_msrp_cache[snap.new_sku]
-                snap.true_msrp_cents = msrp_cents
-                snap.new_retail_cents = retail_cents
-                snap.msrp_source = "new_catalog"
+            if self._use_known_price(snap):
                 continue
+            due = self._look_again_at.get(snap.new_sku, now) <= now
+            if due and snap.new_slug and snap.new_product_key:
+                to_lookup_by_page.setdefault((snap.new_slug, snap.new_product_key), []).append(snap)
+            else:
+                self._use_stored_msrp(snap)
 
-            # 3. Queue brand-new product page lookup
-            if snap.new_slug and snap.new_product_key:
-                to_lookup_by_page.setdefault(
-                    (snap.new_slug, snap.new_product_key), []
-                ).append(snap)
-
-        if not to_lookup_by_page:
-            return
-
-        async def _lookup_new_page(
-            new_slug: str, new_key: str, group: list[VariantSnapshot]
-        ) -> None:
+        async def _lookup_new_page(slug: str, key: str, group: list[VariantSnapshot]) -> None:
             async with self._semaphore:
-                route = f"p/{new_slug}/{new_key}/overview.json"
                 try:
-                    page_props = await self.fetch_next_json(client, route)
+                    page_props = await self.fetch_next_json(client, f"p/{slug}/{key}/overview.json")
                     ds = page_props.get("data", {}).get("data", {}).get("dataSources", {})
                     for val in ds.values():
                         if isinstance(val, dict) and isinstance(val.get("product"), dict):
@@ -400,34 +449,63 @@ class NikonUSAClient:
                             # If single-variant product and SKU mapping differed slightly, map primary variant
                             variants = prod.get("variants", [])
                             if len(variants) == 1 and len(group) == 1:
-                                v0 = variants[0]
-                                p0 = v0.get("price") or {}
-                                r0 = p0.get("centAmount")
-                                b0 = (
-                                    p0.get("custom", {})
-                                    .get("fields", {})
-                                    .get("basePrice", {})
-                                    .get("centAmount")
-                                )
-                                if isinstance(r0, int) and r0 > 0:
-                                    m0 = b0 if isinstance(b0, int) and b0 >= r0 else r0
-                                    self._new_sku_msrp_cache[group[0].new_sku] = (m0, r0)
+                                price = NewPrice.from_variant(variants[0])
+                                if price:
+                                    self._new_prices[group[0].new_sku] = price
                 except Exception as exc:
-                    logger.debug("Could not resolve new product page %s/%s: %s", new_slug, new_key, exc)
+                    logger.debug("Could not resolve new product page %s/%s: %s", slug, key, exc)
 
             for snap in group:
-                if snap.new_sku in self._new_sku_msrp_cache:
-                    msrp_cents, retail_cents = self._new_sku_msrp_cache[snap.new_sku]
-                    snap.true_msrp_cents = msrp_cents
-                    snap.new_retail_cents = retail_cents
-                    snap.msrp_source = "new_catalog"
+                if not self._use_known_price(snap):
+                    self._look_again_at[snap.new_sku] = now + RETRY_NEW_PRICE_AFTER
+                    self._use_stored_msrp(snap)
 
         await asyncio.gather(
-            *(
-                _lookup_new_page(nslug, nkey, grp)
-                for (nslug, nkey), grp in to_lookup_by_page.items()
-            )
+            *(_lookup_new_page(slug, key, group) for (slug, key), group in to_lookup_by_page.items())
         )
+
+    def _use_known_price(self, snap: VariantSnapshot) -> bool:
+        """Take the new price from memory, or from before a restart, if it was read recently."""
+        known = self._new_prices.get(snap.new_sku)
+        if known is None and self.db is not None:
+            stored = self.db.get_variant(snap.sku)
+            if (
+                stored
+                and stored.new_price_checked_at
+                and stored.new_retail_cents
+                and stored.true_msrp_cents
+                and stored.msrp_source == "new_catalog"
+            ):
+                known = NewPrice(
+                    msrp_cents=stored.true_msrp_cents,
+                    retail_cents=stored.new_retail_cents,
+                    availability=stored.new_availability,
+                    read_at=datetime.fromisoformat(stored.new_price_checked_at),
+                )
+        if known is None or not known.is_fresh():
+            return False
+        known.apply_to(snap)
+        return True
+
+    def _use_stored_msrp(self, snap: VariantSnapshot) -> None:
+        """When its page can't be read, the official MSRP it had last is still the best there is.
+
+        The refurbished list has a base price too, but that is often a lower street price.
+        """
+        known = self._new_prices.get(snap.new_sku)
+        if known is not None:
+            snap.true_msrp_cents, snap.msrp_source = known.msrp_cents, "new_catalog"
+            return
+        if self.db is None:
+            return
+        stored = self.db.get_variant(snap.sku)
+        if stored and stored.true_msrp_cents and stored.msrp_source == "new_catalog":
+            snap.true_msrp_cents, snap.msrp_source = stored.true_msrp_cents, "new_catalog"
+            return
+        cached = self.db.get_cached_msrp(snap.sku)
+        if cached is not None:
+            snap.true_msrp_cents, _, source = cached
+            snap.msrp_source = source  # type: ignore[assignment]
 
     @staticmethod
     def _find_refurb_datasource(page_props: dict[str, Any]) -> dict[str, Any] | None:
