@@ -34,6 +34,7 @@ def create_nikon_tray_icon(size: int = 64) -> Image.Image:
         width=3,
     )
     # Draw bold 'N' in the center
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont
     try:
         font = ImageFont.truetype("arialbd.ttf", int(size * 0.62))
     except Exception:
@@ -95,7 +96,7 @@ def run_tray_app(
         threading.Thread(target=_delayed_open, daemon=True).start()
 
     try:
-        import pystray
+        import pystray  # type: ignore[import-untyped]
     except Exception:
         logger.info("pystray not available; running web server in foreground at %s", dashboard_url)
         server_thread.join()
