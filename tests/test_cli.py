@@ -19,7 +19,10 @@ from nikon_tracker.scraper import NikonUSAClient
 def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TrackerDatabase:
     path = tmp_path / "cli.db"
     monkeypatch.setenv("NIKON_TRACKER_DB", str(path))
-    monkeypatch.setattr(cli, "Console", partial(Console, width=160, force_terminal=False))
+    # The same borders on every system: a Windows console gets simpler ones, which _table_rows
+    # can't tell from the header's.
+    plain = partial(Console, width=160, force_terminal=False, legacy_windows=False)
+    monkeypatch.setattr(cli, "Console", plain)
     catalog = [
         {
             "sku": "1781Q",
