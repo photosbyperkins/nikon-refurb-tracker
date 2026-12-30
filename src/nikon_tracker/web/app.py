@@ -6,6 +6,7 @@ import asyncio
 import csv
 import io
 import json
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -14,7 +15,9 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.types import Scope
 
+from nikon_tracker import __version__
 from nikon_tracker.database import TrackerDatabase
 from nikon_tracker.models import (
     CATALOG_CATEGORIES,
@@ -31,6 +34,24 @@ from nikon_tracker.scheduler import TrackerScheduler
 from nikon_tracker.scraper import NIKON_BASE_URL, parse_nikon_url
 
 STATIC_DIR = resolve_package_path("web/static")
+
+# Windows takes these from the registry, where .js is often text/plain. Browsers refuse to run a
+# module script served as anything but JavaScript, so the types are set here.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("font/woff2", ".woff2")
+
+# The build's file names never change, so browsers must ask whether a file did.
+NO_CACHE = {"Cache-Control": "no-cache"}
+
+
+class DashboardFiles(StaticFiles):
+    """Static files that browsers check for a newer version before each use."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers.update(NO_CACHE)
+        return response
 
 
 class ManualMsrpRequest(BaseModel):
@@ -72,7 +93,7 @@ def create_app(
 
     app = FastAPI(
         title="NikonUSA Refurbished Tracker",
-        version="1.0.0",
+        version=__version__,
         description="Fast alert tracker for NikonUSA refurbished cameras & lenses (<50% MSRP deals & restocks).",
         lifespan=lifespan,
     )
@@ -81,11 +102,11 @@ def create_app(
     app.state.scheduler = tracker_scheduler
 
     if STATIC_DIR.exists():
-        app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+        app.mount("/static", DashboardFiles(directory=str(STATIC_DIR)), name="static")
 
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:
-        return FileResponse(str(STATIC_DIR / "index.html"))
+        return FileResponse(str(STATIC_DIR / "index.html"), headers=NO_CACHE)
 
     @app.get("/api/status")
     async def get_status() -> dict[str, Any]:
@@ -172,8 +193,9 @@ def create_app(
         def _velocity_sort_key(item: VariantSnapshot) -> tuple[int, float, float, int]:
             vel = velocity_map.get(item.sku.upper(), {})
             est_h = vel.get("estimated_hours_left")
-            burn_h = float(vel.get("burn_rate_per_hour") or 0.0)
-            urgency = (1000.0 / max(0.1, float(est_h))) if isinstance(est_h, (int, float)) else 0.0
+            burn_rate = vel.get("burn_rate_per_hour")
+            burn_h = float(burn_rate) if isinstance(burn_rate, (int, float)) else 0.0
+            urgency = (1000.0 / max(0.1, est_h)) if isinstance(est_h, (int, float)) else 0.0
             low_stock_score = (
                 -item.available_quantity if item.is_on_stock and item.available_quantity > 0 else -999999
             )

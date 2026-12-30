@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from nikon_tracker import __version__
 from nikon_tracker.database import TrackerDatabase
 from nikon_tracker.models import AlertEvent, VariantSnapshot
 from nikon_tracker.notifier import AlertDispatcher, evaluate_variant_alerts
@@ -98,6 +99,7 @@ class TrackerScheduler:
         )
 
         return {
+            "version": __version__,
             "is_running": self.is_running,
             "is_paused": self.is_paused,
             "is_polling_now": self.is_polling_now,

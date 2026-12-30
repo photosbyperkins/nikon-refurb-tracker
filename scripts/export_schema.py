@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel
 from pydantic.json_schema import GenerateJsonSchema, models_json_schema
 
 from nikon_tracker.models import (
@@ -27,13 +28,13 @@ GENERATED_DIR = Path(__file__).resolve().parent.parent / "frontend" / "src" / "a
 class _ResponseSchema(GenerateJsonSchema):
     """Mark every field as present: ``model_dump()`` always writes fields that have a default."""
 
-    def field_is_required(self, field: Any, validation_alias: Any = None, **kwargs: Any) -> bool:
+    def field_is_required(self, field: Any, total: bool) -> bool:
         return True
 
 
 def build_schema() -> dict[str, Any]:
     """Return one JSON schema that holds every model the API responds with."""
-    models = [VariantSnapshot, WatchlistEntry, AlertEvent, TrackerSettings]
+    models: list[type[BaseModel]] = [VariantSnapshot, WatchlistEntry, AlertEvent, TrackerSettings]
     _, schema = models_json_schema(
         [(model, "serialization") for model in models],
         title="TrackerModels",
