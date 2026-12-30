@@ -132,6 +132,9 @@ class TrackerScheduler:
             triggered_alerts: list[AlertEvent] = []
             updated_snapshots: list[VariantSnapshot] = []
             changed_skus: list[str] = []
+            # If this check fails, its "poll_completed" event must not repeat the last one's news.
+            self.last_changed_skus = []
+            self.last_triggered_alerts = []
 
             try:
                 settings = self.db.get_settings()

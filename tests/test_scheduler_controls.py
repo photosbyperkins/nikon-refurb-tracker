@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from nikon_tracker.database import TrackerDatabase
-from nikon_tracker.models import VariantSnapshot
+from nikon_tracker.models import AlertEvent, VariantSnapshot
 from nikon_tracker.scheduler import TrackerScheduler
 from nikon_tracker.scraper import NikonUSAClient
 from nikon_tracker.web.app import create_app
@@ -128,6 +128,34 @@ async def test_poll_error_clears_on_next_success(
     assert recovered["total_polls"] == 1
     assert recovered["total_tracked_skus"] == 1
     assert recovered["in_stock_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_failed_poll_does_not_repeat_the_last_ones_news(
+    scheduler: TrackerScheduler, scraper: AsyncMock
+) -> None:
+    scheduler.last_changed_skus = ["1695Q"]
+    scheduler.last_triggered_alerts = [
+        AlertEvent(
+            event_type="SUB_50_MSRP",
+            sku="1695Q",
+            name="Z 8",
+            title="Z 8",
+            message="Half price",
+            product_url="https://www.nikonusa.com/p/z-8-refurbished/1695Q/overview",
+            effective_price_dollars=1999.95,
+        )
+    ]
+    events = scheduler.subscribe_sse()
+    scraper.fetch_refurbished_catalog.side_effect = RuntimeError("catalog offline")
+    with pytest.raises(RuntimeError):
+        await scheduler.run_once()
+    assert events.get_nowait()["event"] == "poll_started"
+    completed = events.get_nowait()
+    assert completed["event"] == "poll_completed"
+    assert completed["data"]["changed_skus"] == []
+    assert completed["data"]["triggered_alerts"] == []
+    assert completed["data"]["last_error"] == "catalog offline"
 
 
 @pytest.mark.asyncio
