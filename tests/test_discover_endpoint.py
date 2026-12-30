@@ -122,3 +122,4 @@ async def test_unknown_sku_returns_404(client: httpx.AsyncClient, db: TrackerDat
     assert response.status_code == 404
     assert response.json() == {"detail": "SKU UNKNOWN not found"}
     assert db.get_variant("UNKNOWN") is None
+    assert db.get_manual_msrps() == {}

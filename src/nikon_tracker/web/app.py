@@ -356,9 +356,12 @@ def create_app(
     async def set_manual_msrp(sku: str, body: ManualMsrpRequest) -> dict[str, Any]:
         if body.msrp_dollars <= 0:
             raise HTTPException(status_code=400, detail="msrp_dollars must be > 0")
-        updated = tracker_db.set_manual_msrp(sku.strip(), body.msrp_dollars)
-        if not updated:
+        # Look first: set_manual_msrp() also keeps prices for SKUs that aren't tracked yet, which
+        # restoring a backup relies on.
+        if tracker_db.get_variant(sku) is None:
             raise HTTPException(status_code=404, detail=f"SKU {sku} not found")
+        updated = tracker_db.set_manual_msrp(sku, body.msrp_dollars)
+        assert updated is not None
         tracker_scheduler.broadcast_event("status_updated", tracker_scheduler.get_status())
         return updated.model_dump()
 
