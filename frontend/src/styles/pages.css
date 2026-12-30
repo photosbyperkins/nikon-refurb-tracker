@@ -141,6 +141,7 @@
 }
 
 .product-name {
+  overflow-wrap: anywhere;
   font-weight: 600;
   text-decoration: none;
 }
@@ -447,7 +448,7 @@ tr[data-changed] td {
 
   .chip-group {
     flex-wrap: nowrap;
-    max-width: 100%;
+    width: calc(100% + 2 * var(--gap-4)); /* To both edges of the screen. */
     margin-inline: calc(-1 * var(--gap-4));
     padding: 3px var(--gap-4);
     overflow-x: auto;

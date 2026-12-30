@@ -6,6 +6,7 @@ import { Button, LinkButton } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { ProductCell } from "../components/ProductCell";
 import { ScannerControls } from "../components/Shell";
+import { channelName } from "../lib/channels";
 import { formatDateTime, formatMoney, formatPercent } from "../lib/format";
 import { useToasts } from "../state/toasts";
 import { useTracker } from "../state/tracker";
@@ -19,16 +20,6 @@ const REASONS: Record<AlertEvent["event_type"], string> = {
   WATCHLIST_RESTOCK: "Back in stock",
   TEST_ALERT: "Test",
 };
-
-const CHANNELS: Record<string, string> = {
-  desktop: "Desktop",
-  ntfy: "ntfy",
-  discord: "Discord",
-  telegram: "Telegram",
-  pushover: "Pushover",
-};
-
-export const channelName = (channel: string) => CHANNELS[channel] ?? channel;
 
 export function AlertsPage() {
   const { alerts, refreshAlerts } = useTracker();
@@ -61,6 +52,7 @@ export function AlertsPage() {
       if (sent.length > 0) notify(`Test alert sent: ${sent.map(channelName).join(", ")}.`);
       else notify("No channel sent the test. Turn one on in Settings.", "bad");
       await refreshAlerts();
+      setError(null);
     } catch (reason) {
       notifyError(reason);
     } finally {
@@ -138,7 +130,13 @@ export function AlertsPage() {
                     {formatDateTime(alert.triggered_at)}
                   </td>
                   <td className="row-actions">
-                    <LinkButton compact href={alert.product_url} target="_blank" rel="noopener">
+                    <LinkButton
+                      compact
+                      href={alert.product_url}
+                      target="_blank"
+                      rel="noopener"
+                      aria-label={`View ${alert.name}`}
+                    >
                       View
                       <Icon name="open" size={14} />
                     </LinkButton>

@@ -83,7 +83,7 @@ test("history opens, reads by keyboard and gives the focus back", async ({ page 
   const dialog = page.getByRole("dialog", { name: Z6II });
   await expect(dialog.getByRole("row")).toHaveCount(7); // The header and six days.
 
-  await dialog.getByRole("img", { name: /Price and stock by day/ }).focus();
+  await dialog.getByRole("slider", { name: /Price and stock by day/ }).focus();
   await page.keyboard.press("End");
   await expect(dialog.locator(".chart-readout")).toContainText("$1,099.95");
   await page.keyboard.press("Home");

@@ -5,10 +5,10 @@ import { LoadError, PageHeader } from "../components/bits";
 import { Button, LinkButton } from "../components/Button";
 import { Switch, TextField } from "../components/fields";
 import { ScannerControls } from "../components/Shell";
+import { channelName } from "../lib/channels";
 import { plural } from "../lib/format";
 import { useToasts } from "../state/toasts";
 import { useTracker } from "../state/tracker";
-import { channelName } from "./AlertsPage";
 
 type KeysOf<T> = {
   [K in keyof TrackerSettings]: TrackerSettings[K] extends T ? K : never;
@@ -37,7 +37,7 @@ function fromDraft(draft: Draft): TrackerSettings {
 }
 
 export function SettingsPage() {
-  const { refresh } = useTracker();
+  const { refresh, refreshAlerts } = useTracker();
   const { notify, notifyError } = useToasts();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -45,7 +45,7 @@ export function SettingsPage() {
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const [failed, setFailed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [savedDraft, setSavedDraft] = useState<Draft | null>(null);
   const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -86,9 +86,10 @@ export function SettingsPage() {
     );
   }
 
+  // Any edit makes a new draft, so this stops being true by itself.
+  const saved = draft === savedDraft;
   const change = (part: Partial<Draft>) => {
-    setDraft({ ...draft, ...part });
-    setSaved(false);
+    setDraft((old) => old && { ...old, ...part });
   };
   const text = (key: TextKey | NumberKey) => ({
     value: draft[key],
@@ -106,9 +107,12 @@ export function SettingsPage() {
     setSaving(true);
     setErrors({});
     setFailed(null);
+    setSavedDraft(null);
     try {
-      setDraft(toDraft(await api.saveSettings(fromDraft(draft))));
-      setSaved(true);
+      const stored = toDraft(await api.saveSettings(fromDraft(draft)));
+      // Anything typed while it was saving stays, and isn't saved yet.
+      setDraft((current) => (current === draft ? stored : current));
+      setSavedDraft(stored);
       await refresh();
     } catch (reason) {
       setFailed(messageOf(reason));
@@ -126,6 +130,7 @@ export function SettingsPage() {
       else {
         notify(`${channelName(channel)} didn’t send it. Check that it’s on and filled in.`, "bad");
       }
+      await refreshAlerts();
     } catch (reason) {
       notifyError(reason);
     }
@@ -146,7 +151,9 @@ export function SettingsPage() {
           `${plural(result.manual_msrps_restored, "price")}` +
           `${result.settings_restored ? ", and your settings" : ""}.`,
       );
-      setAttempt((count) => count + 1);
+      setDraft(toDraft(await api.settings()));
+      setErrors({});
+      setFailed(null);
       await refresh();
     } catch (reason) {
       notifyError(reason);
@@ -310,7 +317,7 @@ function Group({
     <section className="panel" aria-label={title}>
       <header className="panel-head">
         <div>
-          <h3>{title}</h3>
+          <h2>{title}</h2>
           {detail && <p className="soft small">{detail}</p>}
         </div>
         {test}

@@ -33,9 +33,10 @@ export function MsrpCell({
   const editButton = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
 
-  // The form took the focus, so hand it back to the button when the form goes.
+  // The form takes the focus with it when it goes. Hand it back, unless another row's form has it.
   useEffect(() => {
-    if (wasEditing.current && !editing) editButton.current?.focus();
+    const focusLost = document.activeElement === document.body;
+    if (wasEditing.current && !editing && focusLost) editButton.current?.focus();
     wasEditing.current = editing;
   }, [editing]);
 
@@ -71,13 +72,15 @@ function MsrpForm({
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    input.current?.focus();
     input.current?.select();
   }, []);
 
   const submit = async (event: SyntheticEvent) => {
     event.preventDefault();
+    if (saving) return;
     const dollars = Number(text);
-    if (!(dollars > 0)) {
+    if (!Number.isFinite(dollars) || dollars <= 0) {
       setInvalid(true);
       input.current?.focus();
       return;
@@ -109,7 +112,7 @@ function MsrpForm({
         aria-describedby={invalid ? `msrp-error-${deal.sku}` : undefined}
         onChange={(event) => setText(event.target.value)}
       />
-      <IconButton label="Save" icon="done" type="submit" disabled={saving} />
+      <IconButton label="Save" icon="done" type="submit" busy={saving} />
       <IconButton label="Cancel" icon="close" onClick={onCancel} />
       {invalid && (
         <p id={`msrp-error-${deal.sku}`} className="field-error" role="alert">

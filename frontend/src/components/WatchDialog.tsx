@@ -1,4 +1,4 @@
-import { useState, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { messageOf } from "../api/client";
 import type { WatchlistItem } from "../api/types";
 import { useToasts } from "../state/toasts";
@@ -12,7 +12,7 @@ const numberOrNull = (text: string) => (text.trim() === "" ? null : Number(text)
 /** Adds an item to the watchlist, or changes the rules of the one passed in. */
 export function WatchDialog({ item, onClose }: { item?: WatchlistItem; onClose: () => void }) {
   const { watch } = useTracker();
-  const { notify } = useToasts();
+  const { notify, notifyError } = useToasts();
   const [address, setAddress] = useState("");
   const [label, setLabel] = useState(item?.label ?? "");
   const [maxPrice, setMaxPrice] = useState(item?.max_price_dollars?.toString() ?? "");
@@ -24,6 +24,15 @@ export function WatchDialog({ item, onClose }: { item?: WatchlistItem; onClose: 
   const [openPage, setOpenPage] = useState(item?.auto_open_browser ?? false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Saving can take seconds. If this dialog is closed meanwhile, it must not close the next one.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   const submit = async (event: SyntheticEvent) => {
     event.preventDefault();
@@ -41,10 +50,12 @@ export function WatchDialog({ item, onClose }: { item?: WatchlistItem; onClose: 
         notify_on_restock: restock,
         notify_on_price_drop: priceDrop,
         auto_open_browser: openPage,
+        ...(item && { enabled: item.enabled }),
       });
       notify(item ? `Saved the rules for ${item.label}.` : "Added to your watchlist.");
-      onClose();
+      if (open.current) onClose();
     } catch (reason) {
+      if (!open.current) notifyError(reason);
       setError(messageOf(reason));
       setSaving(false);
     }

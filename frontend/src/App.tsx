@@ -22,6 +22,8 @@ export function App() {
   useEffect(() => {
     // In braces: newer browsers return a promise here, which React would take for a cleanup.
     window.scrollTo(0, 0);
+    // A link inside the old page took the focus with it.
+    if (document.activeElement === document.body) document.getElementById("main")?.focus();
   }, [page]);
   return (
     <ToastProvider>

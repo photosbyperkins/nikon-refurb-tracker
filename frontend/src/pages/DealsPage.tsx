@@ -43,7 +43,7 @@ const QUICK_CATEGORIES: { value: string; label: string }[] = [
 ];
 
 export function DealsPage() {
-  const { status, revision, changedSkus, watchedSkus, refresh, watch } = useTracker();
+  const { revision, changedSkus, watchedSkus, refresh, watch } = useTracker();
   const { notify, notifyError } = useToasts();
   const [filters, setFilters] = useState<DealFilters>(DEFAULT_FILTERS);
   const [deals, setDeals] = useState<DealsResponse | null>(null);
@@ -239,7 +239,15 @@ export function DealsPage() {
               : "Loading deals"}
           </p>
           {!isDefaultFilters(filters) && (
-            <Button look="quiet" icon="reset" compact onClick={() => setFilters(DEFAULT_FILTERS)}>
+            <Button
+              look="quiet"
+              icon="reset"
+              compact
+              onClick={() => {
+                setFilters(DEFAULT_FILTERS);
+                search.current?.focus(); // This button is about to go.
+              }}
+            >
               Reset filters
             </Button>
           )}
@@ -250,6 +258,19 @@ export function DealsPage() {
           {catalogButton}
         </div>
 
+        {error && deals && (
+          <Banner
+            tone="bad"
+            icon="warning"
+            action={
+              <Button compact onClick={() => setAttempt((count) => count + 1)}>
+                Try again
+              </Button>
+            }
+          >
+            <strong>This list may be out of date.</strong> {error}
+          </Banner>
+        )}
         {error && !deals ? (
           <LoadError message={error} onRetry={() => setAttempt((count) => count + 1)} />
         ) : deals?.items.length === 0 ? (
@@ -302,9 +323,7 @@ export function DealsPage() {
           )
         )}
       </section>
-      {status && historySku && (
-        <HistoryDialog sku={historySku} onClose={() => setHistorySku(null)} />
-      )}
+      {historySku && <HistoryDialog sku={historySku} onClose={() => setHistorySku(null)} />}
     </>
   );
 }
@@ -486,14 +505,20 @@ function DealRow({
           <IconButton
             label={`Watch ${deal.name}`}
             icon="watch"
-            disabled={saving}
+            busy={saving}
             onClick={() => {
               setSaving(true);
               void onWatch().finally(() => setSaving(false));
             }}
           />
         )}
-        <LinkButton compact href={deal.product_url} target="_blank" rel="noopener">
+        <LinkButton
+          compact
+          href={deal.product_url}
+          target="_blank"
+          rel="noopener"
+          aria-label={`Buy ${deal.name}`}
+        >
           Buy
           <Icon name="open" size={14} />
         </LinkButton>

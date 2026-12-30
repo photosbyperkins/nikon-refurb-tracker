@@ -1,14 +1,23 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { createServer, type AddressInfo } from "node:net";
 import { setTimeout as wait } from "node:timers/promises";
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
 
-const FIRST_PORT = 8480;
+/** A port nothing is using, so the tests can't reach a tracker that is already running. */
+async function freePort(): Promise<number> {
+  const probe = createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address() as AddressInfo;
+  probe.close();
+  await once(probe, "close");
+  return port;
+}
 
 /** Waits for the server to answer, or fails with what it printed. */
-async function ready(url: string, output: () => string): Promise<void> {
-  for (let attempt = 0; attempt < 150; attempt++) {
-    const answered = await fetch(`${url}/api/status`).then(
+async function ready(url: string, child: ChildProcess, output: () => string): Promise<void> {
+  for (let attempt = 0; attempt < 150 && child.exitCode === null; attempt++) {
+    const answered = await fetch(`${url}/__test__/reset`, { method: "POST" }).then(
       (response) => response.ok,
       () => false,
     );
@@ -26,8 +35,8 @@ export const test = base.extend<{ cleanSlate: void }, { server: string }>({
   server: [
     // Playwright reads a fixture's needs from this pattern, even when there are none.
     // eslint-disable-next-line no-empty-pattern
-    async ({}, provide, worker) => {
-      const port = FIRST_PORT + worker.parallelIndex;
+    async ({}, provide) => {
+      const port = await freePort();
       const url = `http://127.0.0.1:${port}`;
       const child = spawn(
         process.env.PYTHON ?? "python",
@@ -36,18 +45,21 @@ export const test = base.extend<{ cleanSlate: void }, { server: string }>({
       );
       let printed = "";
       child.stderr.on("data", (chunk: Buffer) => (printed += chunk.toString()));
-      await ready(url, () => printed);
-      await provide(url);
       const gone = once(child, "exit");
-      child.kill();
-      await gone;
+      try {
+        await ready(url, child, () => printed);
+        await provide(url);
+      } finally {
+        child.kill();
+        await gone;
+      }
     },
     { scope: "worker" },
   ],
   baseURL: async ({ server }, provide) => provide(server),
   cleanSlate: [
     async ({ request, page }, provide) => {
-      await request.post("/__test__/reset");
+      expect((await request.post("/__test__/reset")).ok()).toBe(true);
       const problems: string[] = [];
       page.on("pageerror", (error) => problems.push(error.message));
       page.on("console", (message) => {

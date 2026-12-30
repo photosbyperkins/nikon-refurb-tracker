@@ -15,7 +15,6 @@ body {
 
 h1,
 h2,
-h3,
 p,
 dl,
 dd,
@@ -44,7 +43,9 @@ h2 {
   font-size: 1.45rem;
 }
 
-h3 {
+.empty h2,
+.settings h2 {
+  font-family: var(--face-text);
   font-size: var(--text-large);
   font-weight: 600;
   line-height: 1.3;

@@ -62,7 +62,8 @@ test("the catalog filters and adds to the watchlist", async ({ page }) => {
   await catalog.getByRole("searchbox").fill("180-600");
   const first = catalog.getByRole("button", { name: /^Watch / }).first();
   await first.click();
-  await expect(catalog.getByRole("button", { name: "Watching" })).toBeVisible();
+  // The same button, so the focus stays on it.
+  await expect(catalog.getByRole("button", { name: /^Watching / })).toBeFocused();
 });
 
 test("alerts list what was sent, and a test joins them", async ({ page }) => {

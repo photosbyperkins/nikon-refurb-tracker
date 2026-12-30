@@ -29,7 +29,7 @@ for (const theme of ["dark", "light"] as const) {
       .getByRole("button", { name: /history/ })
       .first()
       .click();
-    await expect(page.getByRole("dialog").getByRole("img")).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("slider")).toBeVisible();
     await scan("history");
     expect(problems).toEqual([]);
   });

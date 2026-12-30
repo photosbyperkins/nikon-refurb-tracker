@@ -63,18 +63,31 @@ export function LinkButton({
 export function IconButton({
   label,
   icon,
+  busy = false,
   className,
+  onClick,
   ...rest
-}: Omit<ComponentProps<"button">, "children"> & { label: string; icon: IconName }) {
+}: Omit<ComponentProps<"button">, "children"> & {
+  label: string;
+  icon: IconName;
+  busy?: boolean;
+}) {
+  const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
+    if (busy) event.preventDefault();
+    else onClick?.(event);
+  };
   return (
     <button
       type="button"
       title={label}
       {...rest}
       aria-label={label}
+      aria-disabled={busy || undefined}
+      aria-busy={busy || undefined}
       className={["icon-button", className].filter(Boolean).join(" ")}
+      onClick={handleClick}
     >
-      <Icon name={icon} />
+      {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name={icon} />}
     </button>
   );
 }

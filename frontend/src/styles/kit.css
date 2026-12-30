@@ -438,6 +438,11 @@ td > .tag {
   border-bottom: 1px solid var(--edge);
 }
 
+.dialog-head > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .dialog-body {
   display: grid;
   align-content: start;
@@ -483,6 +488,8 @@ td > .tag {
 
 .toast p {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 6px 0;
 }
 
@@ -586,19 +593,19 @@ th[aria-sort] .sort-button .icon {
 /*
  * When the columns don't fit, each row becomes a card and each cell says which column it was.
  * An em in a container query is the container's own font size, so that size sets how wide the area
- * must be to stay a table: 64 times 16px for the widest, less for tables with less in them.
+ * must be to stay a table: 64 times 1rem for the widest, less for tables with less in them.
  */
 .table-area {
   container-type: inline-size;
-  font-size: 16px;
+  font-size: 1rem;
 }
 
 .table-area[data-fits="medium"] {
-  font-size: 11.5px;
+  font-size: 0.72rem;
 }
 
 .table-area[data-fits="narrow"] {
-  font-size: 10px;
+  font-size: 0.625rem;
 }
 
 .table-frame {
@@ -649,6 +656,7 @@ th[aria-sort] .sort-button .icon {
   .table td[data-label] {
     display: grid;
     grid-template-columns: 7.5rem minmax(0, 1fr);
+    column-gap: var(--gap-3);
     align-items: baseline;
   }
 

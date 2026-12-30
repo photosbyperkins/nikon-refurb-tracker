@@ -31,7 +31,7 @@ test("history fits the screen and answers a tap", async ({ page }) => {
     .getByRole("button", { name: /history/ })
     .click();
   const dialog = page.getByRole("dialog");
-  const chart = dialog.getByRole("img");
+  const chart = dialog.getByRole("slider");
   await chart.click({ position: { x: 90, y: 100 } });
   await expect(dialog.locator(".chart-readout")).toContainText("in stock");
 });

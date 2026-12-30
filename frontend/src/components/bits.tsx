@@ -63,7 +63,7 @@ export function Banner({
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="empty">
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       {children && <p className="soft">{children}</p>}
     </div>
   );
@@ -72,7 +72,7 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
 export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div className="empty" role="alert">
-      <h3>This didn’t load</h3>
+      <h2>This didn’t load</h2>
       <p className="soft">{message}</p>
       <button type="button" className="button button-plain" onClick={onRetry}>
         Try again

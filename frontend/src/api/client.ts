@@ -79,6 +79,8 @@ export interface WatchlistInput {
   notify_on_restock: boolean;
   notify_on_price_drop: boolean;
   auto_open_browser: boolean;
+  /** Left out, the server turns the rule on. */
+  enabled?: boolean;
 }
 
 export interface CheckResult {

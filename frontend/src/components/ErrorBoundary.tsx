@@ -12,7 +12,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
     if (!this.state.failed) return this.props.children;
     return (
       <div className="empty" role="alert">
-        <h3>This page ran into a problem</h3>
+        <h2>This page ran into a problem</h2>
         <p className="soft">The tracker keeps checking for deals in the background.</p>
         <button
           type="button"

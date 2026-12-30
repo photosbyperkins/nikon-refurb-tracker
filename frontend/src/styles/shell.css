@@ -136,6 +136,7 @@ main > * {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
+    gap: var(--gap-2);
     height: auto;
     padding: var(--gap-2) var(--gap-4);
     border-right: 0;

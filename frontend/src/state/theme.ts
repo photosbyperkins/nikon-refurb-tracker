@@ -24,6 +24,9 @@ function shownTheme(): Theme {
   return document.documentElement.dataset.theme === "light" ? "light" : "dark";
 }
 
+/** The choice made on this page, for when storage is blocked. */
+let chosen: Theme | null = null;
+
 const listeners = new Set<() => void>();
 
 function show(theme: Theme): void {
@@ -32,14 +35,15 @@ function show(theme: Theme): void {
 }
 
 deviceLight.addEventListener("change", () => {
-  if (!savedTheme()) show(deviceTheme());
+  if (!chosen && !savedTheme()) show(deviceTheme());
 });
 
 /** Choosing the device's own theme goes back to following the device. */
 export function chooseTheme(theme: Theme): void {
+  chosen = theme === deviceTheme() ? null : theme;
   try {
-    if (theme === deviceTheme()) window.localStorage.removeItem(THEME_KEY);
-    else window.localStorage.setItem(THEME_KEY, theme);
+    if (chosen) window.localStorage.setItem(THEME_KEY, chosen);
+    else window.localStorage.removeItem(THEME_KEY);
   } catch {
     // Storage is blocked: the choice lasts until the page is closed.
   }

@@ -35,6 +35,7 @@ interface Tracker {
   setMuted: (muted: boolean) => Promise<void>;
   /** Reloads the status, watchlist and alerts, and tells pages to reload. */
   refresh: () => Promise<void>;
+  refreshWatchlist: () => Promise<void>;
   refreshAlerts: () => Promise<void>;
   watch: (entry: WatchlistInput) => Promise<void>;
   unwatch: (sku: string) => Promise<void>;
@@ -59,7 +60,9 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   const [checking, setChecking] = useState(false);
 
   // A check started here reports its own result, so its event doesn't announce it again.
+  // The event can come during the check or, on a slow connection, after it.
   const checkingHere = useRef(false);
+  const announcedPoll = useRef<string | null>(null);
   const seenPoll = useRef<string | null>(null);
 
   const bump = useCallback(() => setRevision((current) => current + 1), []);
@@ -98,14 +101,25 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   // The first load, then live events, with a slow poll for when the stream is down.
   useEffect(() => {
     const quietly = (work: Promise<unknown>) => void work.catch(() => undefined);
-    queueMicrotask(() => quietly(refresh()));
+    let loaded = true;
+    queueMicrotask(() => {
+      refresh().catch(() => {
+        loaded = false;
+      });
+    });
 
+    let connectedBefore = false;
     const onEvent = (event: TrackerEvent) => {
       if (event.event === "poll_started") {
         setStatus((current) => current && { ...current, is_polling_now: true });
         return;
       }
       if (event.status) applyStatus(event.status);
+      if (event.event === "connected") {
+        // Back after a gap, or after a first load that failed: something may have been missed.
+        if (connectedBefore || !loaded) quietly(refresh());
+        connectedBefore = true;
+      }
       if (event.event !== "poll_completed") return;
 
       highlight(event.changed_skus ?? []);
@@ -113,7 +127,9 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
       const triggered = event.triggered_alerts?.length ?? 0;
       if (triggered > 0) {
         quietly(refreshAlerts());
-        if (!checkingHere.current) notify(plural(triggered, "new alert"));
+        const announced =
+          checkingHere.current || event.status?.last_poll_at === announcedPoll.current;
+        if (!announced) notify(plural(triggered, "new alert"));
       }
     };
 
@@ -140,6 +156,7 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     } finally {
       // After a failed check too: the status then says what went wrong.
       await refresh().catch(() => undefined);
+      announcedPoll.current = seenPoll.current;
       checkingHere.current = false;
       setChecking(false);
     }
@@ -202,6 +219,7 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     setPaused,
     setMuted,
     refresh,
+    refreshWatchlist,
     refreshAlerts,
     watch,
     unwatch,

@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "react";
-import { api } from "../api/client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, messageOf } from "../api/client";
 import type { CatalogItem, WatchlistItem } from "../api/types";
-import { EmptyState, PageHeader, Tag } from "../components/bits";
+import { EmptyState, LoadError, PageHeader, Tag } from "../components/bits";
 import { Button, IconButton } from "../components/Button";
 import { SearchField, SelectField } from "../components/fields";
 import { HistoryDialog } from "../components/HistoryDialog";
@@ -24,15 +24,28 @@ import { useTracker } from "../state/tracker";
 import { Table } from "../components/Table";
 
 export function WatchlistPage() {
-  const { watchlist, unwatch } = useTracker();
+  const { watchlist, unwatch, refreshWatchlist } = useTracker();
   const { notify, notifyError } = useToasts();
   const [dialog, setDialog] = useState<"add" | WatchlistItem | null>(null);
   const [historySku, setHistorySku] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+
+  const load = useCallback(
+    () =>
+      refreshWatchlist().then(
+        () => setError(null),
+        (reason: unknown) => setError(messageOf(reason)),
+      ),
+    [refreshWatchlist],
+  );
+  useEffect(() => void load(), [load]);
 
   const remove = async (item: WatchlistItem) => {
     try {
       await unwatch(item.sku);
       notify(`Stopped watching ${item.label}.`);
+      addButton.current?.focus(); // The row is gone, and the button that had the focus with it.
     } catch (reason) {
       notifyError(reason);
     }
@@ -51,11 +64,13 @@ export function WatchlistPage() {
         <div className="results-bar">
           <h2 id="watching">Watching</h2>
           <span className="spacer" />
-          <Button icon="add" onClick={() => setDialog("add")}>
+          <Button ref={addButton} icon="add" onClick={() => setDialog("add")}>
             Watch an item
           </Button>
         </div>
-        {!watchlist ? (
+        {!watchlist && error ? (
+          <LoadError message={error} onRetry={() => void load()} />
+        ) : !watchlist ? (
           <p className="soft">Loading your watchlist</p>
         ) : watchlist.items.length === 0 ? (
           <EmptyState title="You aren’t watching anything">
@@ -82,7 +97,7 @@ export function WatchlistPage() {
                   item={item}
                   onEdit={() => setDialog(item)}
                   onHistory={() => setHistorySku(item.sku)}
-                  onRemove={() => void remove(item)}
+                  onRemove={() => remove(item)}
                 />
               ))}
             </tbody>
@@ -117,8 +132,9 @@ function WatchRow({
   item: WatchlistItem;
   onEdit: () => void;
   onHistory: () => void;
-  onRemove: () => void;
+  onRemove: () => Promise<void>;
 }) {
+  const [removing, setRemoving] = useState(false);
   const live = item.live_variant;
   const stock = live && describeStock(live.is_on_stock, live.available_quantity);
   return (
@@ -160,7 +176,15 @@ function WatchRow({
           onClick={onHistory}
         />
         <IconButton label={`Edit the alert rules for ${item.label}`} icon="edit" onClick={onEdit} />
-        <IconButton label={`Stop watching ${item.label}`} icon="remove" onClick={onRemove} />
+        <IconButton
+          label={`Stop watching ${item.label}`}
+          icon="remove"
+          busy={removing}
+          onClick={() => {
+            setRemoving(true);
+            void onRemove().finally(() => setRemoving(false));
+          }}
+        />
       </td>
     </tr>
   );
@@ -182,7 +206,6 @@ function Catalog({
   const [filters, setFilters] = useState(NO_FILTERS);
   const [probing, setProbing] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [adding, setAdding] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
   useSearchShortcut(search);
 
@@ -220,7 +243,6 @@ function Catalog({
   };
 
   const add = async (item: CatalogItem) => {
-    setAdding(item.sku);
     try {
       await watch({
         sku: item.sku,
@@ -236,8 +258,6 @@ function Catalog({
       notify(`Watching ${item.label}.`);
     } catch (reason) {
       notifyError(reason);
-    } finally {
-      setAdding(null);
     }
   };
 
@@ -318,67 +338,87 @@ function Catalog({
             </tr>
           </thead>
           <tbody>
-            {shown.map((item) => {
-              const stock = describeStock(item.is_on_stock, item.qty);
-              const off = item.discount_pct_vs_msrp;
-              const watched = watchedSkus.has(item.sku.toUpperCase());
-              return (
-                <tr key={item.sku}>
-                  <td>
-                    <ProductCell
-                      name={item.label}
-                      href={productUrl(item.slug, item.product_key)}
-                      sku={item.sku}
-                      details={[item.mount_system, shortCategory(item.category)]}
-                    />
-                  </td>
-                  <td data-label="Stock">
-                    <Tag tone={stock.tone}>{stock.text}</Tag>
-                  </td>
-                  <td data-label="Refurb price" className="figures">
-                    {formatMoney(item.refurb_dollars)}
-                  </td>
-                  <td data-label="Price new" className="figures">
-                    {formatMoney(item.msrp_dollars)}
-                  </td>
-                  <td data-label="Off" className="figures">
-                    {off === null ? (
-                      <span className="faint">Unknown</span>
-                    ) : (
-                      <span className="off" data-hot={off >= threshold || undefined}>
-                        {formatPercent(off)}
-                      </span>
-                    )}
-                  </td>
-                  <td className="row-actions">
-                    {watched ? (
-                      <Button
-                        look="quiet"
-                        icon="done"
-                        compact
-                        title="Edit its alert rules"
-                        onClick={() => onEdit(item.sku.toUpperCase())}
-                      >
-                        Watching
-                      </Button>
-                    ) : (
-                      <Button
-                        icon="watch"
-                        compact
-                        busy={adding === item.sku}
-                        aria-label={`Watch ${item.label}`}
-                        onClick={() => void add(item)}
-                      >
-                        Watch
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
+            {shown.map((item) => (
+              <CatalogRow
+                key={item.sku}
+                item={item}
+                hot={(item.discount_pct_vs_msrp ?? -1) >= threshold}
+                watched={watchedSkus.has(item.sku.toUpperCase())}
+                onEdit={() => onEdit(item.sku.toUpperCase())}
+                onAdd={() => add(item)}
+              />
+            ))}
           </tbody>
         </Table>
       )}
     </section>
+  );
+}
+
+function CatalogRow({
+  item,
+  hot,
+  watched,
+  onEdit,
+  onAdd,
+}: {
+  item: CatalogItem;
+  hot: boolean;
+  watched: boolean;
+  onEdit: () => void;
+  onAdd: () => Promise<void>;
+}) {
+  const [adding, setAdding] = useState(false);
+  const stock = describeStock(item.is_on_stock, item.qty);
+  return (
+    <tr>
+      <td>
+        <ProductCell
+          name={item.label}
+          href={productUrl(item.slug, item.product_key)}
+          sku={item.sku}
+          details={[item.mount_system, shortCategory(item.category)]}
+        />
+      </td>
+      <td data-label="Stock">
+        <Tag tone={stock.tone}>{stock.text}</Tag>
+      </td>
+      <td data-label="Refurb price" className="figures">
+        {formatMoney(item.refurb_dollars)}
+      </td>
+      <td data-label="Price new" className="figures">
+        {formatMoney(item.msrp_dollars)}
+      </td>
+      <td data-label="Off" className="figures">
+        {item.discount_pct_vs_msrp === null ? (
+          <span className="faint">Unknown</span>
+        ) : (
+          <span className="off" data-hot={hot || undefined}>
+            {formatPercent(item.discount_pct_vs_msrp)}
+          </span>
+        )}
+      </td>
+      <td className="row-actions">
+        {/* One button that changes, so it keeps the focus once the item is watched. */}
+        <Button
+          look={watched ? "quiet" : "plain"}
+          icon={watched ? "done" : "watch"}
+          compact
+          busy={adding}
+          title={watched ? "Edit its alert rules" : undefined}
+          aria-label={watched ? `Watching ${item.label}. Edit its rules` : `Watch ${item.label}`}
+          onClick={() => {
+            if (watched) {
+              onEdit();
+              return;
+            }
+            setAdding(true);
+            void onAdd().finally(() => setAdding(false));
+          }}
+        >
+          {watched ? "Watching" : "Watch"}
+        </Button>
+      </td>
+    </tr>
   );
 }

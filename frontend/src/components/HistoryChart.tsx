@@ -9,10 +9,9 @@ import {
   nearestIndex,
   roundTicks,
 } from "../lib/chart";
-import { formatDay, formatMoney, formatNumber, plural } from "../lib/format";
+import { formatDay, formatMoney, formatNumber } from "../lib/format";
 
 const HEIGHT = 300;
-const LEFT = 58;
 const RIGHT = 18;
 const PRICE = { top: 34, bottom: 156 };
 const STOCK = { top: 206, bottom: 272 };
@@ -36,21 +35,24 @@ export function HistoryChart({ days, target }: { days: DailyPoint[]; target: num
     return () => observer.disconnect();
   }, []);
 
-  const right = width - RIGHT;
-  const xs = dayPositions(days.length, LEFT + 16, right - 16);
   const prices = days.map((day) => day.effective_price_dollars);
   const priceTicks = roundTicks(
     Math.min(...prices, target ?? Infinity),
     Math.max(...prices, target ?? -Infinity),
   );
+  const mostStock = Math.max(1, ...days.map((day) => day.close_quantity));
+  // Room for the longest number on either scale, and the dollar sign.
+  const scaleText = [...priceTicks, mostStock].map((value) => formatNumber(value).length);
+  const left = 24 + Math.max(4, ...scaleText) * 7;
+  const right = width - RIGHT;
+  const xs = dayPositions(days.length, left + 16, right - 16);
   const priceY = linearScale(
     [priceTicks[0] ?? 0, priceTicks.at(-1) ?? 1],
     [PRICE.bottom, PRICE.top],
   );
-  const mostStock = Math.max(1, ...days.map((day) => day.close_quantity));
   const stockY = linearScale([0, mostStock], [STOCK.bottom, STOCK.top]);
-  const barWidth = Math.max(3, Math.min(24, ((right - LEFT) / days.length) * 0.6));
-  const labels = labelledDays(days.length, Math.floor((right - LEFT) / 64));
+  const barWidth = Math.max(3, Math.min(24, ((right - left) / days.length) * 0.6));
+  const labels = labelledDays(days.length, Math.floor((right - left) / 64));
 
   const line = days
     .map((_, i) => `${i === 0 ? "M" : "L"}${xs[i]} ${priceY(prices[i] ?? 0)}`)
@@ -62,9 +64,13 @@ export function HistoryChart({ days, target }: { days: DailyPoint[]; target: num
   };
   const step = (event: KeyboardEvent) => {
     const last = days.length - 1;
+    const before = Math.max(0, (active ?? last + 1) - 1);
+    const after = Math.min(last, (active ?? last - 1) + 1);
     const moves: Record<string, number> = {
-      ArrowLeft: Math.max(0, (active ?? last + 1) - 1),
-      ArrowRight: Math.min(last, (active ?? last - 1) + 1),
+      ArrowLeft: before,
+      ArrowDown: before,
+      ArrowRight: after,
+      ArrowUp: after,
       Home: 0,
       End: last,
     };
@@ -86,13 +92,13 @@ export function HistoryChart({ days, target }: { days: DailyPoint[]; target: num
         width={width}
         height={HEIGHT}
         viewBox={`0 0 ${width} ${HEIGHT}`}
-        role="img"
+        role="slider"
         tabIndex={0}
-        aria-label={
-          `Price and stock by day, ${formatDay(first.date)} to ${formatDay(latest.date)}. ` +
-          `Latest: ${formatMoney(latest.effective_price_dollars)}, ${latest.close_quantity} in stock. ` +
-          "Use the arrow keys to read each day."
-        }
+        aria-label={`Price and stock by day, ${formatDay(first.date)} to ${formatDay(latest.date)}`}
+        aria-valuemin={1}
+        aria-valuemax={days.length}
+        aria-valuenow={(active ?? days.length - 1) + 1}
+        aria-valuetext={describeDay(day ?? latest)}
         onPointerMove={pick}
         onPointerDown={pick}
         onPointerLeave={(event) => {
@@ -106,8 +112,8 @@ export function HistoryChart({ days, target }: { days: DailyPoint[]; target: num
         </text>
         {priceTicks.map((tick) => (
           <g key={tick}>
-            <line className="chart-grid" x1={LEFT} x2={right} y1={priceY(tick)} y2={priceY(tick)} />
-            <text className="chart-tick" x={LEFT - 8} y={priceY(tick) + 4} textAnchor="end">
+            <line className="chart-grid" x1={left} x2={right} y1={priceY(tick)} y2={priceY(tick)} />
+            <text className="chart-tick" x={left - 8} y={priceY(tick) + 4} textAnchor="end">
               ${formatNumber(tick)}
             </text>
           </g>
@@ -116,14 +122,14 @@ export function HistoryChart({ days, target }: { days: DailyPoint[]; target: num
           <g>
             <line
               className="chart-target"
-              x1={LEFT}
+              x1={left}
               x2={right}
               y1={priceY(target)}
               y2={priceY(target)}
             />
             <text
               className="chart-note"
-              x={note.side === "left" ? LEFT + 4 : right}
+              x={note.side === "left" ? left + 4 : right}
               y={priceY(target) + (note.above ? -6 : 15)}
               textAnchor={note.side === "left" ? "start" : "end"}
             >
@@ -135,11 +141,11 @@ export function HistoryChart({ days, target }: { days: DailyPoint[]; target: num
         <text className="chart-title" x={0} y={STOCK.top - 18}>
           In stock at the end of the day
         </text>
-        <line className="chart-axis" x1={LEFT} x2={right} y1={STOCK.bottom} y2={STOCK.bottom} />
-        <text className="chart-tick" x={LEFT - 8} y={STOCK.top + 4} textAnchor="end">
+        <line className="chart-axis" x1={left} x2={right} y1={STOCK.bottom} y2={STOCK.bottom} />
+        <text className="chart-tick" x={left - 8} y={STOCK.top + 4} textAnchor="end">
           {formatNumber(mostStock)}
         </text>
-        <text className="chart-tick" x={LEFT - 8} y={STOCK.bottom + 4} textAnchor="end">
+        <text className="chart-tick" x={left - 8} y={STOCK.bottom + 4} textAnchor="end">
           0
         </text>
         {days.map((each, index) => {
@@ -183,10 +189,22 @@ export function HistoryChart({ days, target }: { days: DailyPoint[]; target: num
           ) : null,
         )}
       </svg>
-      <div className="chart-readout" aria-live="polite">
+      <div className="chart-readout">
         {day ? <Readout day={day} /> : <span className="faint">Pick a day to read it.</span>}
       </div>
     </div>
+  );
+}
+
+function describeMovement(day: DailyPoint): string {
+  return `${formatNumber(day.units_sold_est)} sold, ${formatNumber(day.units_restocked)} restocked`;
+}
+
+/** What a screen reader says for a day, since the readout is only seen. */
+function describeDay(day: DailyPoint): string {
+  return (
+    `${formatDay(day.date)}: ${formatMoney(day.effective_price_dollars)}, ` +
+    `${formatNumber(day.close_quantity)} in stock, ${describeMovement(day)}`
   );
 }
 
@@ -200,10 +218,7 @@ function Readout({ day }: { day: DailyPoint }) {
       <span className="chart-key" data-series="stock">
         <strong>{formatNumber(day.close_quantity)}</strong> in stock
       </span>
-      <span>
-        {plural(day.units_sold_est, "sold", "sold")},{" "}
-        {plural(day.units_restocked, "restocked", "restocked")}
-      </span>
+      <span>{describeMovement(day)}</span>
     </>
   );
 }
