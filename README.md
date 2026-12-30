@@ -17,18 +17,20 @@ When NikonUSA runs a flash refurbished sale (e.g., *"10% Off Select Refurbished 
 
 ---
 
-## Features (v1.0)
+## Features
 
-- 🔥 **Sub-50% of MSRP Deal Detection**: Automatically highlights and alerts when any refurbished camera, kit, or lens drops to $\le 50\%$ of its true brand-new MSRP (configurable threshold).
-- 🏆 **All-Time Low (ATL) & Flash Sale Event Detection**: Automatically badges items at or below their historical lowest price (`🏆 All-Time Low`) and surfaces a live **NikonUSA Flash Sale Event Banner** when storewide extra refurb markdowns go live.
-- 📉 **Warehouse Stock Velocity & Sellout Forecasting**: Tracks live `availableQuantity`, 24-hour unit burn rate (`units/hr`), and estimated hours/days until sellout.
-- 📷 **Mount System & Quick-Category Filtering**: Instant filtering by **Z-Mount FX (Full Frame)**, **Z-Mount DX (APS-C)**, **F-Mount (DSLR)**, and **Optics & Accessories**, plus one-click category pills.
-- 🔍 **266-SKU Out-of-Stock & Hidden Refurbished Catalog Browser**: Includes 266 curated Nikon refurbished cameras, Z-mount & F-mount lenses, teleconverters, FTZ adapters, flashes, and sport optics discovered via NikonUSA sitemap probing—even when they are out of stock and hidden from Nikon's main `/refurbished-cameras` page.
-- 🎯 **Custom Watchlist & Price-Drop Monitoring**: Watch any NikonUSA refurbished URL or pick from the 266-SKU catalog with custom max price ($), min `% off MSRP`, instant restock (`0 -> N`), and **Any Price Drop** triggers.
-- 🔔 **Fast Multi-Channel Alerts (with Debounced Audio & Per-Channel Testing)**:
-  - **Windows & macOS Native Desktop Notifications** + debounced audible chime (consolidated batch summary on cold start) + topbar mute toggle + optional auto-open product page in browser.
-  - **Mobile Push via [ntfy.sh](https://ntfy.sh)**, **Discord Rich Webhooks**, **Telegram Bot**, and **Pushover**, each with an independent **🧪 Test** button in Settings.
-- ⚡ **Real-Time SSE Dashboard + Interactive History Charts**: Live Server-Sent Events (`/api/events`) push poll updates, countdown timers, and row-change highlights without page reloads, paired with an interactive dual-panel SVG price/stock crosshair chart, 1-click CSV export, and portable JSON Backup & Restore.
+- **Deals at half price or better:** flags any camera, kit or lens at or under 50% of its true brand-new MSRP. You set the threshold.
+- **All-time lows and sales:** marks items at the lowest price seen, and tells you when Nikon runs a storewide sale.
+- **Stock and sellout forecasts:** exact warehouse stock, units sold and restocked in the last 24 hours, and how long the rest should last.
+- **Filters that fit the gear:** by mount (Z FX, Z DX, F, optics and accessories), category, stock, promo and all-time low, with search (press `/`) and sortable columns.
+- **The full catalog:** 266 refurbished cameras, lenses, adapters, flashes and optics, including the pages Nikon hides when they sell out.
+- **Watchlist:** watch any item for a price, a discount, any price drop, or the moment it's back in stock.
+- **Alerts where you want them:** Windows and macOS notifications with a chime, [ntfy.sh](https://ntfy.sh), Discord, Telegram and Pushover, each with its own test button.
+- **Price and stock history:** a chart and table for every item, by day or by every change.
+- **Correct a price in place:** when Nikon's data has no MSRP or the wrong one, type the right one in the table.
+- **Yours to keep:** export the deals as CSV, and back up or restore your settings, watchlist and corrected prices as one file.
+
+The dashboard updates live, follows your light or dark theme, and works on a phone, with a keyboard and with a screen reader.
 
 ---
 
@@ -102,14 +104,32 @@ pyinstaller --noconfirm --windowed --name "NikonRefurbTracker" --collect-submodu
 
 ---
 
-## Running Automated Tests
+## Development
 
+The app is Python. Its dashboard is React and TypeScript in [`frontend/`](frontend), and the built files are committed in `src/nikon_tracker/web/static`, so **you only need Node (22.12 or newer) to change the dashboard**.
+
+**Python:**
 ```bash
-pytest -v
+pip install -e ".[dev]"
+ruff check src tests scripts frontend/e2e
+mypy
+pytest --cov
 ```
+
+**Dashboard** (in `frontend/`):
+```bash
+npm ci
+npm run dev        # Live reload. Needs "nikon-tracker start --headless --no-browser" running too.
+npm run check      # Types, lint, format and unit tests.
+npx playwright install chromium
+npm run test:e2e   # Drives the dashboard in a real browser, offline.
+npm run build      # Commit the result: CI fails when it is out of date.
+```
+
+After changing a model in `src/nikon_tracker/models.py`, run `python scripts/export_schema.py` and then `npm run types`, so the TypeScript types match.
 
 ---
 
 ## License
 
-MIT License — see [LICENSE](LICENSE). Not affiliated with or endorsed by Nikon Inc.
+MIT License — see [LICENSE](LICENSE). The bundled fonts, Barlow Condensed and Outfit, are under the [SIL Open Font License](src/nikon_tracker/web/static/licenses). Not affiliated with or endorsed by Nikon Inc.
